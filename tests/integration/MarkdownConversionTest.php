@@ -1732,8 +1732,9 @@ HTML;
 		$video    = '[video mp4="https://example.com/demo.mp4"][/video]';
 		$audio    = '[audio mp3="https://example.com/demo.mp3"][/audio]';
 		$markdown = $this->convert_post_content( '<!-- wp:shortcode -->' . $video . '<!-- /wp:shortcode --><p>' . $audio . '</p>' );
-		$this->assertStringContainsString( '[Video](https://example.com/demo.mp4?_=1)', $markdown );
-		$this->assertStringContainsString( '[Audio](https://example.com/demo.mp3?_=1)', $markdown );
+		// WordPress 7.3 no longer adds the cache-busting "?_=1" to media URLs.
+		$this->assertMatchesRegularExpression( '~\[Video\]\(https://example\.com/demo\.mp4(\?_=1)?\)~', $markdown );
+		$this->assertMatchesRegularExpression( '~\[Audio\]\(https://example\.com/demo\.mp3(\?_=1)?\)~', $markdown );
 		$this->assertSame( 1, substr_count( $markdown, 'demo.mp4' ) );
 		$this->assertSame( 1, substr_count( $markdown, 'demo.mp3' ) );
 		$this->assertStringNotContainsString( '[video ', $markdown );
