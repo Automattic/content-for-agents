@@ -19,10 +19,10 @@ class Frontmatter {
 	 * Build YAML frontmatter for a post.
 	 *
 	 * @param int|WP_Post $post   Post ID or post object.
-	 * @param string      $markdown Optional. Markdown body for description fallback.
+	 * @param string      $text   Optional. Visible text of the post, or supplied Markdown, used if the post has no excerpt.
 	 * @return string YAML frontmatter (including --- delimiters).
 	 */
-	public function build( $post, $markdown = '' ) {
+	public function build( $post, $text = '' ) {
 		$post = get_post( $post );
 		if ( ! $post ) {
 			return "---\n---\n\n";
@@ -30,7 +30,7 @@ class Frontmatter {
 
 		$data = array(
 			'title'       => $this->get_title( $post ),
-			'description' => $this->get_description( $post, $markdown ),
+			'description' => $this->get_description( $post, $text ),
 			'date'        => get_the_date( 'Y-m-d', $post ),
 			'authors'     => $this->get_authors( $post ),
 			'url'         => get_permalink( $post ),
@@ -63,24 +63,24 @@ class Frontmatter {
 	}
 
 	/**
-	 * Get description (excerpt or first blank-line-delimited Markdown segment).
+	 * Get the post's excerpt, or trim one from the visible text.
 	 *
-	 * @param WP_Post $post    Post object.
-	 * @param string  $markdown Markdown body.
+	 * WordPress's automatic excerpt renders the post a second time, and some
+	 * paywalls do not apply to that render.
+	 *
+	 * @param WP_Post $post Post object.
+	 * @param string  $text Visible text of the post, or Markdown from content_for_agents_pre_markdown.
 	 * @return string
 	 */
-	protected function get_description( $post, $markdown = '' ) {
-		$excerpt = get_the_excerpt( $post );
-		if ( $excerpt ) {
-			return html_entity_decode( wp_strip_all_tags( $excerpt ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+	protected function get_description( $post, $text = '' ) {
+		if ( has_excerpt( $post ) ) {
+			$description = get_the_excerpt( $post );
+		} else {
+			// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress's excerpt settings.
+			$description = wp_trim_words( $text, (int) apply_filters( 'excerpt_length', 55 ), apply_filters( 'excerpt_more', ' [&hellip;]' ) );
+			// phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
 		}
-		if ( $markdown ) {
-			$first = preg_split( "/\n\n+/", trim( $markdown ), 2 );
-			if ( ! empty( $first[0] ) ) {
-				return html_entity_decode( wp_trim_words( $first[0], 40 ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
-			}
-		}
-		return '';
+		return html_entity_decode( wp_strip_all_tags( $description ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 	}
 
 	/**

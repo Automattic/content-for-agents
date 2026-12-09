@@ -149,6 +149,6 @@ class InlineBufferTest extends \WP_UnitTestCase {
 				$buffer->append_tag( $processor, $tag, $processor->is_tag_closer() );
 			}
 		}
-		return trim( $buffer->drain( true ) );
+		return trim( $buffer->drain()[1] );
 	}
 }

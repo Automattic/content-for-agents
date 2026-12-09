@@ -15,6 +15,9 @@ namespace Content_For_Agents;
  */
 class Markdown_Endpoint {
 
+	/** Whether the request is for a post's `/markdown` path. */
+	private bool $is_path = false;
+
 	/**
 	 * Constructor.
 	 *
@@ -22,16 +25,28 @@ class Markdown_Endpoint {
 	 */
 	public function __construct( Loader $loader ) {
 		$loader->add_action( 'parse_request', $this, 'maybe_serve', 1 );
-		$loader->add_action( 'template_redirect', $this, 'maybe_serve_query', 1 );
+		// Hook template_redirect from wp, to run after other PHP_INT_MAX callbacks.
+		$loader->add_action( 'wp', $this, 'serve_last', PHP_INT_MAX );
+		$loader->add_filter( 'redirect_canonical', $this, 'keep_markdown_url' );
 		$loader->add_filter( 'wp_headers', $this, 'add_accept_vary', PHP_INT_MAX );
 	}
 
 	/**
-	 * Serve a supported post when the request path ends in `/markdown`.
+	 * Hook the Markdown response to the end of template_redirect.
+	 */
+	public function serve_last(): void {
+		add_action( 'template_redirect', array( $this, 'maybe_serve_query' ), PHP_INT_MAX );
+	}
+
+	/**
+	 * Point the main query at the post when the request path ends in `/markdown`.
+	 *
+	 * Access plugins then see the same query as on the post's page.
 	 *
 	 * @param \WP $wp Current WordPress environment instance.
 	 */
 	public function maybe_serve( $wp ): void {
+		$this->is_path = false;
 		if ( '' === (string) get_option( 'permalink_structure', '' ) ) {
 			return;
 		}
@@ -50,7 +65,13 @@ class Markdown_Endpoint {
 			return;
 		}
 
-		Markdown_Response::serve( $post );
+		$this->is_path  = true;
+		$wp->query_vars = 'page' === $post->post_type
+			? array( 'page_id' => $post->ID )
+			: array(
+				'p'         => $post->ID,
+				'post_type' => $post->post_type,
+			);
 	}
 
 	/**
@@ -110,9 +131,10 @@ class Markdown_Endpoint {
 	}
 
 	/**
-	 * Serve a supported post requested with `?markdown=true` or an Accept header.
+	 * Serve a post requested with `/markdown`, `?markdown=true` or an Accept header.
 	 *
 	 * WordPress resolves the singular post and preview state before this hook.
+	 * A `/markdown` path was pointed at its post during `parse_request`.
 	 */
 	public function maybe_serve_query(): void {
 		$post = $this->get_query_post();
@@ -121,6 +143,17 @@ class Markdown_Endpoint {
 		}
 
 		Markdown_Response::serve( $post );
+	}
+
+	/**
+	 * Stop WordPress from redirecting a Markdown request to the post's page.
+	 *
+	 * @param string|false $redirect_url Canonical URL.
+	 * @return string|false Canonical URL, or false for a Markdown request.
+	 */
+	public function keep_markdown_url( $redirect_url ) {
+		// Do not redirect a /markdown path whose post was hidden from the query. It gets a 404.
+		return $this->is_path || $this->get_query_post() ? false : $redirect_url;
 	}
 
 	/**
@@ -152,6 +185,11 @@ class Markdown_Endpoint {
 	 * @return string Endpoint URL, or an empty string when unsupported.
 	 */
 	public static function get_url( $post ): string {
+		$post = get_post( $post );
+		// The posts page lists posts, so it has no Markdown. Purges still cover its old URLs.
+		if ( $post instanceof \WP_Post && self::is_posts_page( $post ) ) {
+			return '';
+		}
 		$path_url = self::get_path_url( $post );
 
 		return '' !== $path_url ? $path_url : self::get_query_url( $post );
@@ -262,13 +300,14 @@ class Markdown_Endpoint {
 	 * Determine whether a path may serve Markdown for a post.
 	 *
 	 * The static front page has no dedicated path. Its former slug may still
-	 * resolve to the page, so keep path requests from serving it there.
+	 * resolve to the page, so keep path requests from serving it there. The posts
+	 * page shows a list of posts, which has no Markdown.
 	 *
 	 * @param \WP_Post $post Post object.
 	 * @return bool Whether the path may serve Markdown.
 	 */
 	protected function can_serve_path( \WP_Post $post ): bool {
-		return ! self::is_static_front_page( $post ) && $this->can_serve( $post );
+		return ! self::is_posts_page( $post ) && ! self::is_static_front_page( $post ) && $this->can_serve( $post );
 	}
 
 	/**
@@ -307,7 +346,7 @@ class Markdown_Endpoint {
 	 * @return \WP_Post|null Resolved post, or null when the request is ineligible.
 	 */
 	protected function get_query_post(): ?\WP_Post {
-		$query_requested = $this->request_wants_markdown_query();
+		$query_requested = $this->is_path || $this->request_wants_markdown_query();
 		// Feed and embed URLs keep their WordPress format unless the query requests Markdown.
 		global $wp_the_query;
 		$post = self::get_main_query_post();
@@ -358,7 +397,7 @@ class Markdown_Endpoint {
 	public function add_accept_vary( array $headers ): array {
 		global $wp_the_query;
 		$post = self::get_main_query_post();
-		if ( ! $post || $wp_the_query->is_feed() || $wp_the_query->is_embed() || $this->request_wants_markdown_query() ) {
+		if ( ! $post || $this->is_path || $wp_the_query->is_feed() || $wp_the_query->is_embed() || $this->request_wants_markdown_query() ) {
 			return $headers;
 		}
 
@@ -408,5 +447,16 @@ class Markdown_Endpoint {
 	private static function is_static_front_page( \WP_Post $post ): bool {
 		return 'page' === get_option( 'show_on_front' )
 			&& (int) get_option( 'page_on_front' ) === $post->ID;
+	}
+
+	/**
+	 * Check whether a post is assigned as the page that lists posts.
+	 *
+	 * @param \WP_Post $post Post object.
+	 * @return bool Whether the post is the posts page.
+	 */
+	private static function is_posts_page( \WP_Post $post ): bool {
+		return 'page' === get_option( 'show_on_front' )
+			&& (int) get_option( 'page_for_posts' ) === $post->ID;
 	}
 }

@@ -90,8 +90,15 @@ final class Markdown_Access {
 	 * @return bool Whether shared caching is allowed.
 	 */
 	public static function can_cache( \WP_Post $post ): bool {
+		// A cookie or unknown query parameter may grant access, so do not cache those
+		// responses. The parameters listed here only select the post.
+		$type    = get_post_type_object( $post->post_type );
+		$routing = array( 'markdown', 'p', 'page_id', 'post_type', (string) ( $type->query_var ?? '' ) );
+
 		$core_cacheable = 'publish' === $post->post_status && '' === $post->post_password
-			&& ! is_user_logged_in() && ! is_preview() && ! isset( $_GET['preview'] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			&& ! is_user_logged_in() && ! is_preview()
+			&& empty( $_COOKIE ) // phpcs:ignore WordPressVIPMinimum.Variables.RestrictedVariables.cache_constraints___COOKIE -- Only checked for presence, to disable caching.
+			&& ! array_diff( array_keys( $_GET ), $routing ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 
 		if ( ! $core_cacheable ) {
 			return false;

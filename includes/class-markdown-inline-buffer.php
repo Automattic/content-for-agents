@@ -163,8 +163,12 @@ final class Markdown_Inline_Buffer {
 		}
 	}
 
-	/** Render collected content and carry open inline formats to the next block. */
-	public function drain( bool $at_line_start ): string {
+	/**
+	 * Render collected content and carry open inline formats to the next block.
+	 *
+	 * @return array{0: string, 1: string, 2: string} Markdown to use mid-line and at the start of a line, and the plain text.
+	 */
+	public function drain(): array {
 		$carry = array();
 		foreach ( $this->open as $index ) {
 			$carry[] = $this->events[ $index ];
@@ -173,7 +177,8 @@ final class Markdown_Inline_Buffer {
 			$this->add_event( $event['type'], false, array( 'tag' => $event['tag'] ?? $event['type'] ) );
 		}
 		$this->prepare_events();
-		$markdown                = $this->render( $at_line_start );
+		$markdown                = array( $this->render( false ), $this->render( true ) );
+		$text                    = $this->text;
 		$this->text              = '';
 		$this->events            = array();
 		$this->visible           = array();
@@ -182,7 +187,8 @@ final class Markdown_Inline_Buffer {
 		foreach ( $carry as $event ) {
 			$this->add_event( $event['type'], true, array_intersect_key( $event, array_flip( array( 'href', 'src', 'alt', 'title', 'tag', 'force_html' ) ) ) );
 		}
-		return '' === trim( $markdown ) ? '' : $markdown;
+		$text = trim( $text );
+		return array( ...array_map( static fn( string $run ): string => '' === trim( $run ) ? '' : $run, $markdown ), $text );
 	}
 
 	private function attribute( WP_HTML_Tag_Processor $processor, string $name ): string {

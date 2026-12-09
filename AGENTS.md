@@ -31,10 +31,8 @@ Run these checks after making relevant changes:
 composer validate --strict
 composer check-platform-reqs
 composer phpcs
-composer test:unit
 npm run format:check
-npx wp-env start --config=.wp-env.test.json
-npm run test:integration
+npm run test
 git diff --check
 ```
 

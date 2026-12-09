@@ -46,41 +46,9 @@ class MarkdownConversionTest extends \WP_UnitTestCase {
 	}
 
 	/**
-	 * The default title prefix can be replaced or removed by an integration.
-	 */
-	public function test_title_heading_prefix_can_be_filtered(): void {
-		$method = new \ReflectionMethod( Markdown_Response::class, 'get_markdown_prefix' );
-		$post   = self::factory()->post->create_and_get();
-		$body   = "# Body heading\n\nBody text.";
-
-		$this->assertSame( "# Stored title\n\n", $method->invoke( null, 'Stored title', $post, $body ) );
-
-		$replace_prefix = function ( $prefix, $seen_post, $seen_body ) use ( $post, $body ): string {
-			$this->assertSame( "# Stored title\n\n", $prefix );
-			$this->assertSame( $post, $seen_post );
-			$this->assertSame( $body, $seen_body );
-			return "# Custom title\n\nAdditional context.\n\n";
-		};
-		add_filter( 'content_for_agents_markdown_prefix', $replace_prefix, 10, 3 );
-		try {
-			$this->assertSame( "# Custom title\n\nAdditional context.\n\n", $method->invoke( null, 'Stored title', $post, $body ) );
-		} finally {
-			remove_filter( 'content_for_agents_markdown_prefix', $replace_prefix, 10 );
-		}
-
-		$skip_prefix = static fn(): string => '';
-		add_filter( 'content_for_agents_markdown_prefix', $skip_prefix );
-		try {
-			$this->assertSame( '', $method->invoke( null, 'Stored title', $post, $body ) );
-		} finally {
-			remove_filter( 'content_for_agents_markdown_prefix', $skip_prefix );
-		}
-	}
-
-	/**
 	 * Response filters receive the expected values and retain document order.
 	 */
-	public function test_response_filters_compose_frontmatter_prefix_and_body(): void {
+	public function test_response_filters_compose_frontmatter_and_body(): void {
 		$post        = self::factory()->post->create_and_get(
 			array(
 				'post_title'   => 'Response test',
@@ -99,28 +67,20 @@ class MarkdownConversionTest extends \WP_UnitTestCase {
 			$this->assertSame( 'Body text.', $body );
 			return $body . "\n\nAfter marker.";
 		};
-		$prefix      = function ( string $default_prefix, \WP_Post $seen_post, string $body ) use ( $post ): string {
-			$this->assertSame( $post->ID, $seen_post->ID );
-			$this->assertSame( "# Response test\n\n", $default_prefix );
-			$this->assertSame( "Body text.\n\nAfter marker.", $body );
-			return "# Custom heading\n\nContext note.\n\n";
-		};
 
 		add_filter( 'content_for_agents_frontmatter', $frontmatter, 10, 2 );
 		add_filter( 'content_for_agents_after_markdown', $after, 10, 2 );
-		add_filter( 'content_for_agents_markdown_prefix', $prefix, 10, 3 );
 		try {
 			$method  = new \ReflectionMethod( Markdown_Response::class, 'build_content' );
 			$content = $method->invoke( null, $post, 'Response test' );
 		} finally {
 			remove_filter( 'content_for_agents_frontmatter', $frontmatter, 10 );
 			remove_filter( 'content_for_agents_after_markdown', $after, 10 );
-			remove_filter( 'content_for_agents_markdown_prefix', $prefix, 10 );
 		}
 
 		$this->assertStringContainsString( '"description": "SEO description"', $content );
 		$this->assertStringNotContainsString( 'WordPress excerpt.', $content );
-		$this->assertStringContainsString( "---\n\n# Custom heading\n\nContext note.\n\nBody text.\n\nAfter marker.", $content );
+		$this->assertStringContainsString( "---\n\n# Response test\n\nBody text.\n\nAfter marker.", $content );
 	}
 
 	/**
@@ -253,15 +213,13 @@ class MarkdownConversionTest extends \WP_UnitTestCase {
 	 * The WordPress title is prefixed even when the body has its own H1.
 	 */
 	public function test_response_defaults_to_title_heading(): void {
-		$method = new \ReflectionMethod( Markdown_Response::class, 'get_markdown_prefix' );
-		$post   = self::factory()->post->create_and_get();
-		$body   = "# Contact WordPress VIP\n\nBody";
+		$build = new \ReflectionMethod( Markdown_Response::class, 'build_content' );
+		$post  = self::factory()->post->create_and_get(
+			array( 'post_content' => '<!-- wp:heading {"level":1} --><h1 class="wp-block-heading">Body heading</h1><!-- /wp:heading -->' )
+		);
 
-		$this->assertSame( "# Contact WordPress VIP\n\n$body", $method->invoke( null, 'Contact WordPress VIP', $post, $body ) . $body );
-		$this->assertSame( "# Document title\n\n", $method->invoke( null, 'Document title', $post, "# Different heading\n\nBody" ) );
-		$this->assertSame( "# How *The New Yorker* works\n\n", $method->invoke( null, 'How <em>The New Yorker</em> works', $post, "# How *The New Yorker* works\n\nBody" ) );
-		$this->assertSame( "# Document title\n\n", $method->invoke( null, 'Document title', $post, "## Section heading\n\nBody" ) );
-		$this->assertSame( '', $method->invoke( null, '', $post, 'Body' ) );
+		$this->assertStringContainsString( "---\n\n# How *The New Yorker* works\n\n# Body heading", $build->invoke( null, $post, 'How <em>The New Yorker</em> works' ) );
+		$this->assertStringContainsString( "---\n\n# Body heading", $build->invoke( null, $post, '' ) );
 	}
 
 	/**
@@ -771,33 +729,6 @@ HTML
 	}
 
 	/**
-	 * Markdown conversion uses stored block content, not the HTML presentation filter.
-	 */
-	public function test_post_conversion_does_not_apply_the_content_filter(): void {
-		$post_id = self::factory()->post->create(
-			array(
-				'post_content' => '<!-- wp:paragraph --><p>Stored content.</p><!-- /wp:paragraph -->',
-				'post_status'  => 'draft',
-			)
-		);
-		$calls   = 0;
-		$filter  = static function () use ( &$calls ): string {
-			++$calls;
-			return 'Filtered presentation content.';
-		};
-
-		add_filter( 'the_content', $filter );
-		try {
-			$markdown = ( new Markdown_Converter() )->post_to_markdown( $post_id );
-		} finally {
-			remove_filter( 'the_content', $filter );
-		}
-
-		$this->assertSame( 'Stored content.', $markdown );
-		$this->assertSame( 0, $calls );
-	}
-
-	/**
 	 * Details retain wrapper-owned summary text around nested blocks.
 	 */
 	public function test_details_retains_owned_summary(): void {
@@ -893,7 +824,7 @@ HTML;
 HTML;
 
 		try {
-			$this->assertSame( "Before [Owned link](https://example.com/owned) and [https://example.com/missing](https://example.com/missing)\n\n**Callback**\n\nAfter.", $this->convert_post_content( $content ) );
+			$this->assertSame( "Before [Owned link](https://example.com/owned) and \\[missing\\_link url=”https://example.com/missing”\\]\n\n**Callback**\n\nAfter.", $this->convert_post_content( $content ) );
 		} finally {
 			remove_shortcode( 'owned_link' );
 		}
@@ -1186,71 +1117,6 @@ HTML;
 	}
 
 	/**
-	 * Core embeds use the same resolved preview title as the HTML article.
-	 */
-	public function test_core_embed_uses_resolved_preview(): void {
-		$url      = 'https://wordpress.org/news/2023/03/your-wordpress-6-2-preview/';
-		$callback = static function ( $result, $requested_url ) use ( $url ) {
-			if ( $url === $requested_url ) {
-				return '<blockquote><a href="' . esc_url( $url ) . '">Your WordPress 6.2 Preview</a></blockquote>';
-			}
-			return $result;
-		};
-		add_filter( 'pre_oembed_result', $callback, 10, 2 );
-		try {
-			$content = '<!-- wp:embed {"url":"' . $url . '","type":"rich","providerNameSlug":"wordpress-news"} -->'
-				. '<figure class="wp-block-embed"><div class="wp-block-embed__wrapper">' . $url . '</div></figure>'
-				. '<!-- /wp:embed -->';
-			$post    = self::factory()->post->create_and_get( array( 'post_status' => 'draft' ) );
-			$this->assertSame(
-				'> [Your WordPress 6.2 Preview](' . $url . ')',
-				( new Markdown_Converter() )->blocks_to_markdown( parse_blocks( $content ), $post )
-			);
-		} finally {
-			remove_filter( 'pre_oembed_result', $callback, 10 );
-		}
-	}
-
-	/**
-	 * Embeds inside layout blocks still use their resolved previews.
-	 */
-	public function test_nested_core_embeds_use_resolved_previews(): void {
-		$first    = 'https://example.com/resource/one/';
-		$second   = 'https://example.com/resource/two/';
-		$callback = static function ( $result, $requested_url ) use ( $first, $second ) {
-			if ( $first === $requested_url ) {
-				return '<blockquote><a href="' . esc_url( $first ) . '">Resource One</a></blockquote>';
-			}
-			if ( $second === $requested_url ) {
-				return '<blockquote><a href="' . esc_url( $second ) . '">Resource Two</a></blockquote>';
-			}
-			return $result;
-		};
-		add_filter( 'pre_oembed_result', $callback, 10, 2 );
-		try {
-			$content = '<!-- wp:columns --><div class="wp-block-columns">'
-				. '<!-- wp:column --><div class="wp-block-column">'
-				. '<!-- wp:embed {"url":"' . $first . '","type":"rich"} -->'
-				. '<figure class="wp-block-embed"><div class="wp-block-embed__wrapper">' . $first . '</div></figure>'
-				. '<!-- /wp:embed -->'
-				. '</div><!-- /wp:column -->'
-				. '<!-- wp:column --><div class="wp-block-column">'
-				. '<!-- wp:embed {"url":"' . $second . '","type":"rich"} -->'
-				. '<figure class="wp-block-embed"><div class="wp-block-embed__wrapper">' . $second . '</div></figure>'
-				. '<!-- /wp:embed -->'
-				. '</div><!-- /wp:column -->'
-				. '</div><!-- /wp:columns -->';
-			$post    = self::factory()->post->create_and_get( array( 'post_status' => 'draft' ) );
-			$this->assertSame(
-				"> [Resource One]($first)\n\n> [Resource Two]($second)",
-				( new Markdown_Converter() )->blocks_to_markdown( parse_blocks( $content ), $post )
-			);
-		} finally {
-			remove_filter( 'pre_oembed_result', $callback, 10 );
-		}
-	}
-
-	/**
 	 * An iframe-only preview still retains the original media URL.
 	 */
 	public function test_core_embed_without_visible_preview_keeps_url(): void {
@@ -1285,51 +1151,6 @@ HTML;
 				. '<!-- /wp:embed -->';
 			$post    = self::factory()->post->create_and_get( array( 'post_status' => 'draft' ) );
 			$this->assertSame( $url, ( new Markdown_Converter() )->blocks_to_markdown( parse_blocks( $content ), $post ) );
-		} finally {
-			remove_filter( 'pre_oembed_result', $callback, 10 );
-		}
-	}
-
-	/**
-	 * A rich social embed retains its visible quote and links.
-	 */
-	public function test_core_embed_preserves_rich_quote(): void {
-		$url      = 'https://twitter.com/example/status/123456789';
-		$callback = static function ( $result, $requested_url ) use ( $url ) {
-			return $url === $requested_url
-				? '<blockquote><p>A useful quote <a href="https://example.com/source">source</a></p>— Example</blockquote>'
-				: $result;
-		};
-		add_filter( 'pre_oembed_result', $callback, 10, 2 );
-		try {
-			$content = '<!-- wp:embed {"url":"' . $url . '","type":"rich"} -->'
-				. '<figure class="wp-block-embed"><div class="wp-block-embed__wrapper">' . $url . '</div></figure>'
-				. '<!-- /wp:embed -->';
-			$post    = self::factory()->post->create_and_get( array( 'post_status' => 'draft' ) );
-			$this->assertSame(
-				"> A useful quote [source](https://example.com/source)\n>\n> — Example",
-				( new Markdown_Converter() )->blocks_to_markdown( parse_blocks( $content ), $post )
-			);
-		} finally {
-			remove_filter( 'pre_oembed_result', $callback, 10 );
-		}
-	}
-
-	/**
-	 * Resolved previews use WordPress typography like rendered article HTML.
-	 */
-	public function test_core_embed_uses_rendered_typography(): void {
-		$url      = 'https://twitter.com/example/status/123456790';
-		$callback = static function ( $result, $requested_url ) use ( $url ) {
-			return $url === $requested_url ? '<blockquote><p>April 1 - May 30</p></blockquote>' : $result;
-		};
-		add_filter( 'pre_oembed_result', $callback, 10, 2 );
-		try {
-			$content = '<!-- wp:embed {"url":"' . $url . '","type":"rich"} -->'
-				. '<figure class="wp-block-embed"><div class="wp-block-embed__wrapper">' . $url . '</div></figure>'
-				. '<!-- /wp:embed -->';
-			$post    = self::factory()->post->create_and_get( array( 'post_status' => 'draft' ) );
-			$this->assertSame( "> April 1 – May 30\n>", ( new Markdown_Converter() )->blocks_to_markdown( parse_blocks( $content ), $post ) );
 		} finally {
 			remove_filter( 'pre_oembed_result', $callback, 10 );
 		}
@@ -1801,18 +1622,14 @@ HTML;
 	}
 
 	/**
-	 * Unregistered shortcodes expose a URL when available and otherwise stay literal.
+	 * Unregistered shortcodes and bracketed prose remain as text.
 	 */
-	public function test_unregistered_shortcode_fallback(): void {
-		$markdown = $this->convert_post_content( '<!-- wp:shortcode -->[missing_player url="https://example.com/track"]<!-- /wp:shortcode --><!-- wp:shortcode -->[missing_player id="42"]<!-- /wp:shortcode --><!-- wp:paragraph --><p>[missing_player https://example.com/video]</p><!-- /wp:paragraph -->' );
-		$this->assertSame( "[https://example.com/track](https://example.com/track)\n\n[missing_player id=\"42\"]\n\n[https://example.com/video](https://example.com/video)", $markdown );
+	public function test_unregistered_shortcodes_remain_text(): void {
+		$markdown = $this->convert_post_content( '<!-- wp:shortcode -->[missing_player id="42"]<!-- /wp:shortcode --><!-- wp:paragraph --><p>[missing_box url="https://example.com/more"]Inner text.[/missing_box]</p><!-- /wp:paragraph -->' );
+		$this->assertSame( "\\[missing\\_player id=”42″\\]\n\n\\[missing\\_box url=”https://example.com/more”\\]Inner text.\\[/missing\\_box\\]", $markdown );
 		$this->assertSame(
 			'They reacted \[from the impact of AI Overviews\].',
 			$this->convert_post_content( '<!-- wp:paragraph --><p>They reacted [from the impact of AI Overviews].</p><!-- /wp:paragraph -->' )
-		);
-		$this->assertSame(
-			'[/demo](/demo)',
-			$this->convert_post_content( '<!-- wp:shortcode -->[missing_player url="/demo"]<!-- /wp:shortcode -->' )
 		);
 	}
 
@@ -1895,7 +1712,7 @@ HTML;
 			remove_shortcode( 'priority_player' );
 		}
 		$this->assertSame( 'Block callback output', $markdown );
-		$this->assertSame( 0, $executions );
+		$this->assertSame( 1, $executions );
 	}
 
 	/**

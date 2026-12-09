@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Markdown output and whitespace formatting.
+ * Markdown formatting and output.
  *
  * @package Content_For_Agents
  */
@@ -11,311 +11,9 @@ declare( strict_types=1 );
 namespace Content_For_Agents;
 
 /**
- * Applies line, quote, and whitespace rules to caller-owned output state.
+ * Escapes destinations and titles, delimits code, and writes a Markdown_Node tree.
  */
 final class Markdown_Output_Writer {
-	/** Render a text container after its visible children are complete. */
-	public function block_boundary( Markdown_Conversion_Context $context, bool $is_closer, bool $separate_on_open = false ): void {
-		if ( ! $is_closer ) {
-			$inline = ! $separate_on_open && ! $context->at_line_start;
-			$this->open_frame( $context, 'block' );
-			$context->block_frames[ array_key_last( $context->block_frames ) ]['inline'] = $inline;
-			return;
-		}
-		$frame = $context->block_frames[ array_key_last( $context->block_frames ) ] ?? array();
-		$body  = $this->close_frame( $context, 'block' );
-		if ( '' !== trim( $body ) ) {
-			if ( '' !== trim( $context->output ) ) {
-				$this->mark_item_block( $context );
-			}
-			if ( $frame['inline'] ?? false ) {
-				$context->output       .= $body;
-				$context->at_line_start = false;
-				$this->ensure_blank_line( $context->output, $context->at_line_start );
-			} else {
-				$this->append_block( $context, $body );
-			}
-		}
-	}
-
-	/** Render a quote only after its child blocks are complete. */
-	public function quote_boundary( Markdown_Conversion_Context $context, bool $is_closer ): void {
-		if ( ! $is_closer ) {
-			$this->open_frame( $context, 'quote' );
-			return;
-		}
-		$trailing_blank = str_ends_with( $context->output, "\n\n" );
-		$body           = $this->close_frame( $context, 'quote' );
-		if ( '' === $body ) {
-			return;
-		}
-		if ( '' !== trim( $context->output ) ) {
-			$this->mark_item_block( $context );
-		}
-		$lines = explode( "\n", $body );
-		$quote = implode( "\n", array_map( static fn( string $line ): string => '' === $line ? '>' : '> ' . $line, $lines ) );
-		if ( $trailing_blank && ! $this->has_active_list_item( $context ) ) {
-			$quote .= "\n>";
-		}
-		$this->append_block( $context, $quote );
-	}
-
-	/** Render a list after its item bodies have been collected. */
-	public function list_boundary( Markdown_Conversion_Context $context, string $type, bool $is_closer, ?int $start = null ): void {
-		if ( ! $is_closer ) {
-			$this->open_frame( $context, 'list' );
-			$frame_index                                    = array_key_last( $context->block_frames );
-			$context->block_frames[ $frame_index ]['type']  = $type;
-			$context->block_frames[ $frame_index ]['index'] = null !== $start ? $start - 1 : 0;
-			return;
-		}
-		$body = $this->close_frame( $context, 'list' );
-		if ( '' !== $body ) {
-			if ( '' !== trim( $context->output ) ) {
-				$this->mark_item_block( $context );
-			}
-			$this->append_block( $context, $body );
-		}
-	}
-
-	/** Prefix every line of an item after its child blocks are complete. */
-	public function list_item_boundary( Markdown_Conversion_Context $context, bool $is_closer ): void {
-		if ( ! $is_closer ) {
-			$this->open_frame( $context, 'item' );
-			return;
-		}
-		$frame       = $context->block_frames[ array_key_last( $context->block_frames ) ] ?? array();
-		$body        = $this->close_frame( $context, 'item' );
-		$frame_index = array_key_last( $context->block_frames );
-		$marker      = '-';
-		if ( null !== $frame_index && 'list' === $context->block_frames[ $frame_index ]['kind'] && 'OL' === $context->block_frames[ $frame_index ]['type'] ) {
-			++$context->block_frames[ $frame_index ]['index'];
-			$marker = (string) $context->block_frames[ $frame_index ]['index'] . '.';
-		}
-		$indent = str_repeat( ' ', strlen( $marker ) + 1 );
-		$lines  = explode( "\n", $body );
-		$item   = $marker . ' ' . array_shift( $lines );
-		foreach ( $lines as $line ) {
-			$item .= "\n" . ( '' === $line ? '' : $indent . $line );
-		}
-		if ( null !== $frame_index && 'list' === $context->block_frames[ $frame_index ]['kind'] ) {
-			$this->save_list_content( $context, $context->block_frames[ $frame_index ]['parts'] );
-			$context->block_frames[ $frame_index ]['parts'][] = array(
-				'kind' => 'item',
-				'body' => $item,
-			);
-			$context->block_frames[ $frame_index ]['loose']   = ( $context->block_frames[ $frame_index ]['loose'] ?? false ) || ( $frame['structural_break'] ?? false );
-		} else {
-			$this->append_block( $context, $body );
-		}
-	}
-
-	/** Mark a block boundary inside the nearest item as structural. */
-	public function mark_item_block( Markdown_Conversion_Context $context ): void {
-		for ( $index = count( $context->block_frames ) - 1; $index >= 0; --$index ) {
-			if ( 'item' === $context->block_frames[ $index ]['kind'] ) {
-				$context->block_frames[ $index ]['structural_break'] = true;
-				return;
-			}
-		}
-	}
-
-	/** Whether a quote owns the current output stream. */
-	public function in_quote( Markdown_Conversion_Context $context ): bool {
-		foreach ( $context->block_frames as $frame ) {
-			if ( 'quote' === $frame['kind'] ) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/** Complete containers left open by a source fragment. */
-	public function finish_open_blocks( Markdown_Conversion_Context $context ): void {
-		while ( ! empty( $context->block_frames ) ) {
-			$frame = $context->block_frames[ array_key_last( $context->block_frames ) ];
-			switch ( $frame['kind'] ) {
-				case 'item':
-					$this->list_item_boundary( $context, true );
-					break;
-				case 'list':
-					$this->list_boundary( $context, '', true );
-					break;
-				case 'quote':
-					$this->quote_boundary( $context, true );
-					break;
-				case 'block':
-					$this->block_boundary( $context, true );
-					break;
-			}
-		}
-	}
-
-	/** Whether the current list has an open item. */
-	public function has_active_list_item( Markdown_Conversion_Context $context ): bool {
-		for ( $index = count( $context->block_frames ) - 1; $index >= 0; --$index ) {
-			if ( 'item' === $context->block_frames[ $index ]['kind'] ) {
-				return true;
-			}
-			if ( 'list' === $context->block_frames[ $index ]['kind'] ) {
-				return false;
-			}
-		}
-		return false;
-	}
-
-	/** Save the parent stream while an HTML block owns its children. */
-	private function open_frame( Markdown_Conversion_Context $context, string $kind ): void {
-		$context->block_frames[] = array(
-			'kind'             => $kind,
-			'output'           => $context->output,
-			'at_line_start'    => $context->at_line_start,
-			'parts'            => array(),
-			'loose'            => false,
-			'structural_break' => false,
-		);
-		$context->output         = '';
-		$context->at_line_start  = true;
-	}
-
-	/** Restore the parent stream and return the completed child body. */
-	private function close_frame( Markdown_Conversion_Context $context, string $kind ): string {
-		$frame = $context->block_frames[ array_key_last( $context->block_frames ) ] ?? null;
-		if ( null === $frame || $kind !== $frame['kind'] ) {
-			return '';
-		}
-		$body = trim( $context->output, "\n" );
-		if ( 'list' === $kind ) {
-			$this->save_list_content( $context, $frame['parts'] );
-			$body     = '';
-			$previous = null;
-			foreach ( $frame['parts'] as $part ) {
-				if ( null !== $previous ) {
-					$body .= 'item' === $previous && 'item' === $part['kind'] && ! $frame['loose'] ? "\n" : "\n\n";
-				}
-				$body    .= $part['body'];
-				$previous = $part['kind'];
-			}
-		}
-		array_pop( $context->block_frames );
-		$context->output        = $frame['output'];
-		$context->at_line_start = $frame['at_line_start'];
-		return $body;
-	}
-
-	/**
-	 * Keep visible content between list items in source order.
-	 *
-	 * @param array<int, array{kind: string, body: string}> $parts Ordered list output segments.
-	 */
-	private function save_list_content( Markdown_Conversion_Context $context, array &$parts ): void {
-		$content = trim( $context->output, "\n" );
-		if ( '' !== trim( $content ) ) {
-			$parts[] = array(
-				'kind' => 'content',
-				'body' => $content,
-			);
-		}
-		$context->output        = '';
-		$context->at_line_start = true;
-	}
-
-	/** Join completed block output to its parent stream. */
-	private function append_block( Markdown_Conversion_Context $context, string $body ): void {
-		$this->ensure_blank_line( $context->output, $context->at_line_start );
-		$context->output       .= $body;
-		$context->at_line_start = false;
-		$this->ensure_blank_line( $context->output, $context->at_line_start );
-	}
-
-	/**
-	 * Append text to Markdown output.
-	 *
-	 * @param string $markdown            Markdown buffer (by reference).
-	 * @param string $text                Text to append.
-	 * @param bool   $at_line_start       Whether output is at the start of a line (by reference).
-	 * @param bool   $preserve_whitespace Whether to preserve whitespace.
-	 */
-	public function append_text( string &$markdown, string $text, bool &$at_line_start, bool $preserve_whitespace = false ): void {
-		if ( '' === $text ) {
-			return;
-		}
-
-		$text = str_replace( array( "\r\n", "\r" ), "\n", $text );
-
-		if ( ! $preserve_whitespace ) {
-			$text = preg_replace( '/\s+/u', ' ', $text );
-			if ( $at_line_start ) {
-				$text = ltrim( (string) $text );
-			}
-			if ( '' === $text ) {
-				return;
-			}
-		}
-
-		$markdown     .= $text;
-		$at_line_start = str_ends_with( $text, "\n" );
-	}
-
-	/**
-	 * Append a newline.
-	 *
-	 * @param string $markdown            Markdown buffer (by reference).
-	 * @param bool   $at_line_start       Whether output is at the start of a line (by reference).
-	 * @param bool   $preserve_whitespace Whether code whitespace must be preserved.
-	 */
-	public function append_newline( string &$markdown, bool &$at_line_start, bool $preserve_whitespace = false ): void {
-		if ( ! $preserve_whitespace ) {
-			$markdown = rtrim( $markdown, " \t" );
-			if ( str_ends_with( $markdown, "\n\n" ) ) {
-				$at_line_start = true;
-				return;
-			}
-		}
-		$markdown     .= "\n";
-		$at_line_start = true;
-	}
-
-	/**
-	 * Append a full line.
-	 *
-	 * @param string $markdown         Markdown buffer (by reference).
-	 * @param string $line             Line content.
-	 * @param bool   $at_line_start    Whether output is at the start of a line (by reference).
-	 */
-	public function append_line( string &$markdown, string $line, bool &$at_line_start ): void {
-		$this->ensure_newline( $markdown, $at_line_start );
-		$this->append_text( $markdown, $line, $at_line_start, true );
-		$this->append_newline( $markdown, $at_line_start );
-	}
-
-	/**
-	 * Ensure output starts on a new line.
-	 *
-	 * @param string $markdown      Markdown buffer (by reference).
-	 * @param bool   $at_line_start Whether output is at the start of a line (by reference).
-	 */
-	public function ensure_newline( string &$markdown, bool &$at_line_start ): void {
-		if ( $at_line_start ) {
-			return;
-		}
-
-		$this->append_newline( $markdown, $at_line_start );
-	}
-
-	/**
-	 * Ensure output ends with a blank line.
-	 *
-	 * @param string $markdown         Markdown buffer (by reference).
-	 * @param bool   $at_line_start    Whether output is at the start of a line (by reference).
-	 */
-	public function ensure_blank_line( string &$markdown, bool &$at_line_start ): void {
-		$markdown      = rtrim( $markdown, " \t" );
-		$markdown      = rtrim( $markdown, "\n" );
-		$markdown     .= "\n\n";
-		$at_line_start = true;
-	}
-
 	/**
 	 * Format one run of inline code with a safe delimiter.
 	 *
@@ -388,5 +86,153 @@ final class Markdown_Output_Writer {
 			$url
 		);
 		return str_replace( array( '\\', '(', ')' ), array( '\\\\', '\\(', '\\)' ), $url );
+	}
+
+	/** Write a document tree as Markdown. */
+	public function render( Markdown_Node $document ): string {
+		return $this->render_node( $document, false )->body();
+	}
+
+	/**
+	 * Write a container's children.
+	 *
+	 * @param Markdown_Node $node    Container.
+	 * @param bool          $in_item Whether the innermost list around it has an open item.
+	 */
+	private function render_node( Markdown_Node $node, bool $in_item ): Markdown_Block {
+		$block  = new Markdown_Block();
+		$number = $node->start - 1;
+		$row    = array();
+		$rows   = 0;
+
+		foreach ( $node->children as $child ) {
+			$before = $block->markdown;
+			switch ( $child->kind ) {
+				case 'run':
+					$block->write( $child->value[ (int) $block->at_line_start() ] );
+					break;
+				case 'text':
+					$block->write( $child->value );
+					break;
+				case 'newline':
+					$block->newline();
+					break;
+				case 'ensure_newline':
+					$block->ensure_newline();
+					break;
+				case 'blank_line':
+					$block->blank_line();
+					break;
+				case 'split':
+					$block->save_text();
+					break;
+				case 'code':
+					$block->separate = true;
+					$block->add_block( $child->value );
+					break;
+				case 'standalone':
+					$block->add_block( $child->value );
+					break;
+				case 'callback':
+					if ( 'list' === $node->kind ) {
+						++$number;
+						$block->add_item( $child->value );
+					} else {
+						$block->add_block( $child->value );
+					}
+					break;
+				case 'cell':
+					$row[] = $this->format_table_cell( $this->render( $child ) );
+					break;
+				case 'row_end':
+					$this->add_table_row( $block, $row, $rows );
+					break;
+				case 'item':
+					$item = $this->render_node( $child, true );
+					if ( 'list' !== $node->kind ) {
+						$block->add_block( $item->body() );
+						break;
+					}
+					$block->add_item( $this->format_list_item( $node->ordered ? ( ++$number ) . '.' : '-', $item->body() ) );
+					$block->loose = $block->loose || $item->separate;
+					break;
+				default:
+					$this->add_container( $block, $child, $in_item );
+			}
+			if ( $block->markdown !== $before ) {
+				$block->after_callback = 'callback' === $child->kind;
+			}
+		}
+
+		$this->add_table_row( $block, $row, $rows );
+		if ( 'list' === $node->kind ) {
+			$block->save_text();
+		}
+		return $block;
+	}
+
+	/** Write a block, quote, list, table or caption into its parent. */
+	private function add_container( Markdown_Block $into, Markdown_Node $node, bool $in_item ): void {
+		$block          = $this->render_node( $node, 'list' !== $node->kind && $in_item );
+		$body           = $block->body();
+		$into->separate = $into->separate || $block->separate;
+
+		if ( 'table' === $node->kind || 'caption' === $node->kind ) {
+			$into->add_block( $body );
+			return;
+		}
+		if ( '' === ( 'block' === $node->kind ? trim( $body ) : $body ) ) {
+			return;
+		}
+		$into->separate = $into->separate || '' !== trim( $into->markdown );
+
+		if ( 'quote' === $node->kind ) {
+			// A quote ending in a blank line keeps it, except after a block callback.
+			$trailing = ! $in_item && ! $block->after_callback && str_ends_with( $block->markdown, "\n\n" );
+			$body     = implode( "\n", array_map( static fn( string $line ): string => '' === $line ? '>' : '> ' . $line, explode( "\n", $body ) ) );
+			$body    .= $trailing ? "\n>" : '';
+		}
+		// A P or DIV that starts mid-line continues that line.
+		if ( $node->joins_line && ! $into->at_line_start() ) {
+			$into->write( $body );
+			$into->blank_line();
+			return;
+		}
+		$into->add_block( $body );
+	}
+
+	/** Prefix an item's lines with its list marker. */
+	private function format_list_item( string $marker, string $body ): string {
+		$indent = str_repeat( ' ', strlen( $marker ) + 1 );
+		$lines  = explode( "\n", $body );
+		$item   = $marker . ' ' . array_shift( $lines );
+		foreach ( $lines as $line ) {
+			$item .= "\n" . ( '' === $line ? '' : $indent . $line );
+		}
+		return $item;
+	}
+
+	/** Keep a cell on one line of its row. */
+	private function format_table_cell( string $cell ): string {
+		$cell = (string) preg_replace( '/[ \t]*\n+[ \t]*/', '<br>', trim( $cell ) );
+		return str_replace( '|', '\\|', $cell );
+	}
+
+	/**
+	 * Write the collected cells as a row. The first row is followed by the header separator.
+	 *
+	 * @param Markdown_Block $block Table being written.
+	 * @param string[]       $row   Collected cells, emptied here.
+	 * @param int            $rows  Number of rows written.
+	 */
+	private function add_table_row( Markdown_Block $block, array &$row, int &$rows ): void {
+		if ( ! $row ) {
+			return;
+		}
+		$block->add_line( '| ' . implode( ' | ', $row ) . ' |' );
+		if ( 0 === $rows++ ) {
+			$block->add_line( '|' . str_repeat( ' --- |', count( $row ) ) );
+		}
+		$row = array();
 	}
 }
