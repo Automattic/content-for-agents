@@ -54,6 +54,36 @@ class PaywallTest extends SiteTestCase {
 		$this->assertAbsent( self::PROTECTED_TEXT, $response );
 	}
 
+	public function test_a_redirect_to_the_same_post_keeps_markdown(): void {
+		$https   = str_replace( 'http://', 'https://', self::BASE );
+		$targets = array(
+			'/cfa-canonical/markdown'               => self::BASE . '/cfa-canonical/?markdown=true',
+			'/cfa-canonical/markdown?utm=1'         => self::BASE . '/cfa-canonical/?utm=1&markdown=true',
+			'/cfa-canonical/markdown?form=relative' => '/cfa-canonical/?form=relative&markdown=true',
+			'/cfa-canonical/markdown?form=https'    => $https . '/cfa-canonical/?form=https&markdown=true',
+			'/markdown/markdown'                    => self::BASE . '/markdown/?markdown=true',
+		);
+		foreach ( $targets as $url => $target ) {
+			$response = self::request( $url );
+			$this->assertSame( 301, $response['status'], $url );
+			$this->assertSame( $target, $response['location'], $url );
+			$title = str_starts_with( $url, '/markdown/' ) ? 'markdown' : 'cfa-canonical';
+			$this->assertMarkdown( self::request( str_replace( $https, self::BASE, $target ) ), $title, 'Protected body.' );
+		}
+	}
+
+	/** A post named markdown serves its HTML page at /markdown/, and a redirect that sets markdown is left alone. */
+	public function test_markdown_named_post_and_explicit_format_stay_html(): void {
+		$page = self::request( '/markdown/' );
+		$this->assertSame( 200, $page['status'] );
+		$this->assertStringStartsWith( 'text/html', $page['content-type'] );
+
+		$response = self::request( '/cfa-canonical/markdown?markdown=false' );
+		$this->assertSame( 301, $response['status'] );
+		$this->assertSame( self::BASE . '/cfa-canonical/?markdown=false', $response['location'] );
+		$this->assertStringStartsWith( 'text/html', self::request( $response['location'] )['content-type'] );
+	}
+
 	/** @dataProvider routes */
 	public function test_a_paying_member_gets_the_whole_post_uncached( string $route ): void {
 		$response = self::visit( $route, 'cfa-replace', self::$cookies['member'] );

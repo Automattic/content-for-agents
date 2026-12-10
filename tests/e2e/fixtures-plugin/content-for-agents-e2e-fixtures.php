@@ -104,6 +104,29 @@ add_action(
 	}
 );
 
+// Themes often send any other path for a post to its permalink, keeping the query.
+// The "form" query chooses how this theme spells the permalink.
+add_action(
+	'template_redirect',
+	static function (): void {
+		if ( ! is_singular() || 'canonical' !== mode( (int) get_queried_object_id() ) ) {
+			return;
+		}
+		$uri       = wp_parse_url( $_SERVER['REQUEST_URI'] ?? '' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+		$permalink = (string) get_permalink( get_queried_object_id() );
+		if ( trailingslashit( (string) wp_parse_url( $permalink, PHP_URL_PATH ) ) === trailingslashit( $uri['path'] ?? '' ) ) {
+			return;
+		}
+		$form   = is_string( $_GET['form'] ?? null ) ? $_GET['form'] : ''; // phpcs:ignore WordPress.Security
+		$target = array(
+			'relative' => wp_make_link_relative( $permalink ),
+			'https'    => set_url_scheme( $permalink, 'https' ),
+		)[ $form ] ?? $permalink;
+		wp_safe_redirect( $target . ( empty( $uri['query'] ) ? '' : '?' . $uri['query'] ), 301 );
+		exit;
+	}
+);
+
 add_filter(
 	'content_for_agents_pre_markdown',
 	static fn( $markdown, $post ) => 'supplied' === mode( $post->ID ) ? 'Supplied.' : $markdown,

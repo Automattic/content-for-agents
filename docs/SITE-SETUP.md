@@ -36,8 +36,11 @@ fallback in place. Check articles whose descriptions come from a template as
 well as articles with a manually written description.
 
 Redirect and removal rules that run on `template_redirect` or earlier already
-apply to Markdown requests. A rule that matches only the page URL does not apply
-to `/markdown`. For that case, see
+apply to Markdown requests. A redirect from a `/markdown` path to the post's own
+permalink keeps Markdown, at the cost of one extra hop. To send that request to
+the HTML page instead, include `markdown=false` in the redirect target, or veto
+the post with `content_for_agents_can_serve_markdown`. A rule that matches only the page URL
+does not apply to `/markdown`. For that case, see
 [Redirected or removed articles](#redirected-or-removed-articles). Test an
 active redirect, a removed article, and an inactive rule. If redirect rules are
 cached by the integration, refresh that cache when the rules change.

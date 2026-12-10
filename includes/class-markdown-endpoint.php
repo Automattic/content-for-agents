@@ -28,6 +28,7 @@ class Markdown_Endpoint {
 		// Hook template_redirect from wp, to run after other PHP_INT_MAX callbacks.
 		$loader->add_action( 'wp', $this, 'serve_last', PHP_INT_MAX );
 		$loader->add_filter( 'redirect_canonical', $this, 'keep_markdown_url' );
+		$loader->add_filter( 'wp_redirect', $this, 'keep_markdown_redirect' );
 		$loader->add_filter( 'wp_headers', $this, 'add_accept_vary', PHP_INT_MAX );
 	}
 
@@ -154,6 +155,33 @@ class Markdown_Endpoint {
 	public function keep_markdown_url( $redirect_url ) {
 		// Do not redirect a /markdown path whose post was hidden from the query. It gets a 404.
 		return $this->is_path || $this->get_query_post() ? false : $redirect_url;
+	}
+
+	/**
+	 * Keep Markdown when a site redirects a `/markdown` path to the post's own page.
+	 *
+	 * Themes often send every other path for a post to its permalink. That redirect
+	 * still happens, to the query form of the Markdown URL, and the next request
+	 * runs every access rule again. The target matches by path, and by host when
+	 * it has one, so relative and other-scheme spellings count. Redirects to other
+	 * URLs, or that already set `markdown`, are unchanged.
+	 *
+	 * @param string|false $location Redirect URL.
+	 * @return string|false Redirect URL.
+	 */
+	public function keep_markdown_redirect( $location ) {
+		$post   = $this->is_path && is_string( $location ) ? self::get_main_query_post() : null;
+		$target = $post ? wp_parse_url( $location ) : false;
+		$link   = $post ? wp_parse_url( (string) get_permalink( $post ) ) : false;
+		if ( ! is_array( $target ) || ! is_array( $link ) ) {
+			return $location;
+		}
+		wp_parse_str( $target['query'] ?? '', $args );
+		// A permalink with a query, such as a draft's ?p=, has no path to compare.
+		$same_post = ! isset( $link['query'] )
+			&& 0 === strcasecmp( $target['host'] ?? $link['host'] ?? '', $link['host'] ?? '' )
+			&& untrailingslashit( $target['path'] ?? '' ) === untrailingslashit( $link['path'] ?? '' );
+		return $same_post && ! isset( $args['markdown'] ) ? add_query_arg( 'markdown', 'true', $location ) : $location;
 	}
 
 	/**

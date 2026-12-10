@@ -25,7 +25,9 @@ flowchart TD
 All three routes respond at the end of `template_redirect`, after the site's
 redirects and access rules. For a `/markdown` path, the plugin sets the main
 query during `parse_request`, so conditional tags such as `is_singular()` work
-as they do on the post's page.
+as they do on the post's page. A site redirect from a `/markdown` path to the
+post's own permalink, such as a theme's canonical redirect, goes to the post's
+`?markdown=true` URL instead, which runs the access rules again.
 
 ## Which content becomes Markdown
 

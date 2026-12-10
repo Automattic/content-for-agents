@@ -71,7 +71,9 @@ unprotected post that passes the plugin's discovery check.
 Markdown requests run the site's redirects and WordPress content filters, which
 most paywall and membership plugins use. The Markdown then matches the page: a
 teaser, a subscription message, or the full article. The plugin has no code
-specific to any membership product.
+specific to any membership product. When the site redirects a `/markdown` URL to
+the post's own page, as some themes do for unknown paths, the redirect goes to
+the post's `?markdown=true` URL instead.
 
 Some rules are not covered, such as content hidden only by the theme template or
 by CSS or scripts in the browser, or a redirect that matches the page URL but

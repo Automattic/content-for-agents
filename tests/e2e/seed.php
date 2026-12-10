@@ -75,10 +75,11 @@ $content_for_agents_ids = array();
 foreach ( array( 'replace-early', 'cut', 'replace', 'trim' ) as $content_for_agents_mode ) {
 	$content_for_agents_ids[ $content_for_agents_mode ] = content_for_agents_seed( "cfa-$content_for_agents_mode", $content_for_agents_gated, $content_for_agents_mode );
 }
-foreach ( array( 'broken-before', 'broken-after', 'redirect', 'excerpt-escape', 'supplied' ) as $content_for_agents_mode ) {
+foreach ( array( 'broken-before', 'broken-after', 'redirect', 'canonical', 'excerpt-escape', 'supplied' ) as $content_for_agents_mode ) {
 	content_for_agents_seed( "cfa-$content_for_agents_mode", $content_for_agents_body, $content_for_agents_mode );
 }
 
+content_for_agents_seed( 'markdown', $content_for_agents_body, 'canonical' );
 content_for_agents_seed( 'cfa-trim-inside-block', '<!-- wp:cfa-test/long /-->', 'trim-inside-block' );
 content_for_agents_seed( 'cfa-wrapper', '<!-- wp:cfa-test/members --><!-- wp:cfa-test/note /--><!-- /wp:cfa-test/members -->' );
 content_for_agents_seed( 'cfa-data', '<!-- wp:cfa-test/data /-->' );
