@@ -729,7 +729,7 @@ HTML
 	}
 
 	/**
-	 * Details retain wrapper-owned summary text around nested blocks.
+	 * Details keep their summary as its own paragraph before nested blocks.
 	 */
 	public function test_details_retains_owned_summary(): void {
 		$content = <<<'HTML'
@@ -738,7 +738,7 @@ HTML
 <!-- /wp:details -->
 HTML;
 
-		$this->assertSame( 'Details summary: Nested details paragraph.', $this->convert_post_content( $content ) );
+		$this->assertSame( "Details summary:\n\nNested details paragraph.", $this->convert_post_content( $content ) );
 	}
 
 	/**
@@ -1302,6 +1302,28 @@ HTML;
 		$this->assertSame( "1. Definitions\\\n   \\\n   Analytics report\\\n   \\\n   More terms\n2. Licenses", ( new HTML_To_Markdown_Converter() )->convert( $html ) );
 	}
 
+	/** A paragraph after text in a list item starts its own paragraph, as browsers show it. */
+	public function test_paragraph_after_list_item_text_starts_new_paragraph(): void {
+		$html = '<ul><li>Item<p>More</p></li><li>Next item</li></ul>';
+		$this->assertSame( "- Item\n\n  More\n\n- Next item", ( new HTML_To_Markdown_Converter() )->convert( $html ) );
+	}
+
+	/** An empty block between text still separates it, as browsers show it. */
+	public function test_empty_block_separates_surrounding_text(): void {
+		$converter = new HTML_To_Markdown_Converter();
+		foreach ( array( 'Text<div></div>After', 'Text<p></p>After', 'Text<p> </p>After' ) as $html ) {
+			$this->assertSame( "Text\n\nAfter", $converter->convert( $html ), $html );
+		}
+	}
+
+	/** Details and dialog content is its own block, as browsers show it. */
+	public function test_details_and_dialog_separate_surrounding_text(): void {
+		$converter = new HTML_To_Markdown_Converter();
+		foreach ( array( 'details', 'dialog' ) as $tag ) {
+			$this->assertSame( "Before\n\nBody\n\nAfter", $converter->convert( "Before<$tag>Body</$tag>After" ), $tag );
+		}
+	}
+
 	/** Freeform HTML may contain visible content beside list items. */
 	public function test_list_keeps_visible_content_outside_items(): void {
 		$converter = new HTML_To_Markdown_Converter();
@@ -1380,8 +1402,8 @@ HTML;
 	 */
 	public function test_empty_containers_preserve_surrounding_markdown(): void {
 		$cases     = array(
-			'empty quote'          => array( 'Before<blockquote></blockquote>After', 'BeforeAfter' ),
-			'empty list'           => array( 'Before<ul></ul>After', 'BeforeAfter' ),
+			'empty quote'          => array( 'Before<blockquote></blockquote>After', "Before\n\nAfter" ),
+			'empty list'           => array( 'Before<ul></ul>After', "Before\n\nAfter" ),
 			'quote inside list'    => array( '<ul><li><blockquote></blockquote>Text</li></ul>', '- Text' ),
 			'list inside list'     => array( '<ul><li><ul></ul>Text</li></ul>', '- Text' ),
 			'quote inside ordered' => array( '<ol><li><blockquote></blockquote>Text</li></ol>', '1. Text' ),
@@ -1452,7 +1474,7 @@ HTML;
 		$this->assertSame( '[<sup>2</sup>](/x)', ( new HTML_To_Markdown_Converter() )->convert( '<a href="/x"><sup>2</sup></a>' ) );
 		$this->assertSame( '**<sup>2</sup>**', ( new HTML_To_Markdown_Converter() )->convert( '<strong><sup>2</sup></strong>' ) );
 		$this->assertSame( '', ( new HTML_To_Markdown_Converter() )->convert( '<p><sub></sub></p>' ) );
-		$this->assertSame( 'BeforeAfter', ( new HTML_To_Markdown_Converter() )->convert( 'Before<blockquote><sup></sup></blockquote>After' ) );
+		$this->assertSame( "Before\n\nAfter", ( new HTML_To_Markdown_Converter() )->convert( 'Before<blockquote><sup></sup></blockquote>After' ) );
 		$this->assertSame( '', ( new HTML_To_Markdown_Converter() )->convert( '<p><strong><sup></sup></strong></p>' ) );
 		$this->assertSame( '', ( new HTML_To_Markdown_Converter() )->convert( '<p><em><sub></sub></em></p>' ) );
 		$this->assertSame( '', ( new HTML_To_Markdown_Converter() )->convert( '<p><a href="/x"><sup></sup></a></p>' ) );

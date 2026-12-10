@@ -182,6 +182,10 @@ final class Markdown_Output_Writer {
 			return;
 		}
 		if ( '' === ( 'block' === $node->kind ? trim( $body ) : $body ) ) {
+			// An empty block still ends the paragraph it interrupts.
+			if ( ! $into->at_line_start() ) {
+				$into->blank_line();
+			}
 			return;
 		}
 		$into->separate = $into->separate || '' !== trim( $into->markdown );
@@ -191,12 +195,6 @@ final class Markdown_Output_Writer {
 			$trailing = ! $in_item && ! $block->after_callback && str_ends_with( $block->markdown, "\n\n" );
 			$body     = implode( "\n", array_map( static fn( string $line ): string => '' === $line ? '>' : '> ' . $line, explode( "\n", $body ) ) );
 			$body    .= $trailing ? "\n>" : '';
-		}
-		// A P or DIV that starts mid-line continues that line.
-		if ( $node->joins_line && ! $into->at_line_start() ) {
-			$into->write( $body );
-			$into->blank_line();
-			return;
 		}
 		$into->add_block( $body );
 	}

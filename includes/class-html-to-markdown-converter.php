@@ -360,7 +360,7 @@ final class HTML_To_Markdown_Converter {
 			$this->inline_buffer( $context )->append_tag( $processor, $token_name, $is_closer, $literal_break );
 			return;
 		}
-		if ( null !== $token_name && ( in_array( $token_name, array( 'P', 'DIV', 'SECTION', 'ARTICLE', 'ASIDE', 'HEADER', 'FOOTER', 'MAIN', 'NAV', 'BLOCKQUOTE', 'PRE', 'FIGURE', 'UL', 'OL', 'LI', 'HR', 'CITE', 'IFRAME', 'AUDIO', 'VIDEO', 'SOURCE' ), true ) || preg_match( '/^H[1-6]$/', $token_name ) ) ) {
+		if ( null !== $token_name && ( in_array( $token_name, array( 'P', 'DIV', 'SECTION', 'ARTICLE', 'ASIDE', 'HEADER', 'FOOTER', 'MAIN', 'NAV', 'DETAILS', 'SUMMARY', 'DIALOG', 'BLOCKQUOTE', 'PRE', 'FIGURE', 'UL', 'OL', 'LI', 'HR', 'CITE', 'IFRAME', 'AUDIO', 'VIDEO', 'SOURCE' ), true ) || preg_match( '/^H[1-6]$/', $token_name ) ) ) {
 			$this->flush_inline( $context );
 		}
 		if ( 'HR' === $token_name && ! $is_closer ) {
@@ -368,11 +368,11 @@ final class HTML_To_Markdown_Converter {
 			return;
 		}
 
-		if ( in_array( $token_name, array( 'P', 'DIV', 'SECTION', 'ARTICLE', 'ASIDE', 'HEADER', 'FOOTER', 'MAIN', 'NAV' ), true ) ) {
+		if ( in_array( $token_name, array( 'P', 'DIV', 'SECTION', 'ARTICLE', 'ASIDE', 'HEADER', 'FOOTER', 'MAIN', 'NAV', 'DETAILS', 'SUMMARY', 'DIALOG' ), true ) ) {
 			if ( $is_closer ) {
 				$context->close( 'block' );
 			} else {
-				$context->open( new Markdown_Node( 'block', joins_line: 'P' === $token_name || 'DIV' === $token_name ) );
+				$context->open( new Markdown_Node( 'block' ) );
 			}
 			return;
 		}

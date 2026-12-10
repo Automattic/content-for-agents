@@ -19,16 +19,14 @@ final class Markdown_Node {
 	public array $children = array();
 
 	/**
-	 * @param string                        $kind       What the node is.
-	 * @param string|string[]               $value      A leaf's content. A run has its mid-line, line-start and plain text forms.
-	 * @param bool                          $joins_line Whether a block may continue its parent's line.
-	 * @param bool                          $ordered    Whether a list is numbered.
-	 * @param int                           $start      Number of a list's first item.
+	 * @param string                        $kind    What the node is.
+	 * @param string|string[]               $value   A leaf's content. A run has its mid-line, line-start and plain text forms.
+	 * @param bool                          $ordered Whether a list is numbered.
+	 * @param int                           $start   Number of a list's first item.
 	 */
 	public function __construct(
 		public readonly string $kind,
 		public readonly string|array $value = '',
-		public readonly bool $joins_line = false,
 		public readonly bool $ordered = false,
 		public readonly int $start = 1
 	) {}
