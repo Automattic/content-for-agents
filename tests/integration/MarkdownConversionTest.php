@@ -881,7 +881,7 @@ HTML;
 	public function test_nested_bold_citation_has_one_markdown_span(): void {
 		$html = '<blockquote><p>Quote</p><cite><strong><strong>D</strong>an Stubbs<br></strong>VP Analytics</cite></blockquote>';
 		$this->assertSame(
-			"> Quote\n>\n> — <strong>Dan Stubbs<br></strong>VP Analytics",
+			"> Quote\n>\n> — **Dan Stubbs**\\\n> VP Analytics",
 			( new HTML_To_Markdown_Converter() )->convert( $html )
 		);
 	}
@@ -892,7 +892,7 @@ HTML;
 	public function test_nested_bold_quote_with_link_has_one_span(): void {
 		$html = '<blockquote><p><b><strong>“When we chose </strong><a href="https://example.com/"><strong>total engaged minutes</strong></a><strong>, we had made a decision.” </strong></b></p></blockquote>';
 		$this->assertSame(
-			"> <strong>“When we chose [total engaged minutes](https://example.com/), we had made a decision.”</strong>\n>",
+			"> **“When we chose [total engaged minutes](https://example.com/), we had made a decision.”**\n>",
 			( new HTML_To_Markdown_Converter() )->convert( $html )
 		);
 	}
@@ -1467,10 +1467,10 @@ HTML;
 		$this->assertSame( "```\necho 1;\n```", $converter->convert( '<pre class="wp-block-code"><code>echo 1;</code></pre>' ) );
 	}
 
-	/** Inline HTML retains effects without a portable Markdown equivalent. */
-	public function test_quote_subscript_and_superscript_keep_their_effects(): void {
+	/** A quotation becomes its marks; subscript and superscript, with no Markdown syntax, keep their tags. */
+	public function test_quote_becomes_marks_while_subscript_and_superscript_keep_tags(): void {
 		$html = '<p>She said <q>hello</q>. H<sub>2</sub>O and x<sup>2</sup>.</p>';
-		$this->assertSame( 'She said <q>hello</q>. H<sub>2</sub>O and x<sup>2</sup>.', ( new HTML_To_Markdown_Converter() )->convert( $html ) );
+		$this->assertSame( 'She said “hello”. H<sub>2</sub>O and x<sup>2</sup>.', ( new HTML_To_Markdown_Converter() )->convert( $html ) );
 		$this->assertSame( '[<sup>2</sup>](/x)', ( new HTML_To_Markdown_Converter() )->convert( '<a href="/x"><sup>2</sup></a>' ) );
 		$this->assertSame( '**<sup>2</sup>**', ( new HTML_To_Markdown_Converter() )->convert( '<strong><sup>2</sup></strong>' ) );
 		$this->assertSame( '', ( new HTML_To_Markdown_Converter() )->convert( '<p><sub></sub></p>' ) );

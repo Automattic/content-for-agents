@@ -79,9 +79,9 @@ class MarkdownEndpointTest extends \WP_UnitTestCase {
 	}
 
 	/**
-	 * A nested page remains reachable when URL-to-post lookup misses its path.
+	 * A top-level or nested page remains reachable when URL-to-post lookup misses its path.
 	 */
-	public function test_nested_page_path_falls_back_to_canonical_page(): void {
+	public function test_page_path_falls_back_to_canonical_page(): void {
 		$this->configure_permalink_structure( '/%postname%/' );
 		$parent_id  = self::factory()->post->create(
 			array(
@@ -103,6 +103,8 @@ class MarkdownEndpointTest extends \WP_UnitTestCase {
 		};
 		add_filter( 'url_to_postid', $force_miss );
 		try {
+			$this->assertSame( $parent_id, $this->endpoint->get_post_from_path_for_test( 'partners' )->ID );
+			$this->assertNull( $this->endpoint->get_post_from_path_for_test( 'not-a-page' ) );
 			$this->assertSame( $child_id, $this->endpoint->get_post_from_path_for_test( 'partners/strategic-alliances' )->ID );
 			$this->assertNull( $this->endpoint->get_post_from_path_for_test( 'partners/not-a-page' ) );
 			$other_permalink = static function ( string $link, int $post_id ) use ( $child_id ): string {

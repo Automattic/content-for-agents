@@ -54,6 +54,22 @@ class PaywallTest extends SiteTestCase {
 		$this->assertAbsent( self::PROTECTED_TEXT, $response );
 	}
 
+	/** A post the site answers as gone gets the page's response; a post answered with 403 stays Markdown with that status. */
+	public function test_only_a_gone_post_hands_markdown_back_to_the_page(): void {
+		$page = self::request( '/cfa-gone/' );
+		$this->assertSame( 410, $page['status'] );
+		foreach ( array( 'query', 'accept' ) as $route ) {
+			$response = self::visit( $route, 'cfa-gone' );
+			$this->assertSame( 410, $response['status'], $route );
+			$this->assertSame( $page['content-type'], $response['content-type'], $route );
+
+			$response = self::visit( $route, 'cfa-forbidden' );
+			$this->assertSame( 403, $response['status'], $route );
+			$this->assertStringStartsWith( 'text/markdown', $response['content-type'], $route );
+			$this->assertStringEndsWith( "# cfa-forbidden\n\nProtected body.", trim( $response['body'] ), $route );
+		}
+	}
+
 	public function test_a_redirect_to_the_same_post_keeps_markdown(): void {
 		$https   = str_replace( 'http://', 'https://', self::BASE );
 		$targets = array(

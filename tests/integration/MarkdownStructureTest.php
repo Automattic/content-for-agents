@@ -119,6 +119,17 @@ class MarkdownStructureTest extends \WP_UnitTestCase {
 		$this->assertSame( 2, $xpath->query( '//p/br' )->length );
 	}
 
+	/** Emphasis with punctuation at its edges is written as Markdown that parses as emphasis. */
+	public function test_punctuated_emphasis_parses_as_emphasis(): void {
+		$converter = new \Content_For_Agents\HTML_To_Markdown_Converter();
+		$markdown  = $converter->convert( '<p>Ask: <em>“Why?”</em>, then <strong>(wp-parsely)</strong> and <strong>Name<br></strong>Title</p>' );
+		$this->assertStringNotContainsString( '<', $markdown );
+		$xpath = $this->parse( $markdown );
+		$this->assertSame( 1, $xpath->query( '//em[contains(., "Why?")]' )->length );
+		$this->assertSame( 1, $xpath->query( '//strong[.="(wp-parsely)"]' )->length );
+		$this->assertSame( 1, $xpath->query( '//strong[.="Name"]/following-sibling::br' )->length );
+	}
+
 	public function test_repeated_hard_breaks_remain_in_one_list_item(): void {
 		$xpath = $this->parse( "1. Definitions\\\n   \\\n   Analytics report\n2. Licenses" );
 		$this->assertSame( 2, $xpath->query( '//ol/li' )->length );

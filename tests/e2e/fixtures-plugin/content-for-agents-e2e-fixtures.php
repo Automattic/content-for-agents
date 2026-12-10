@@ -104,6 +104,29 @@ add_action(
 	}
 );
 
+// Redirect managers retire a URL by its path with an error status and their own
+// template, leaving the query on the post. Some paywalls answer with a 403 and
+// leave the post's template in place.
+add_action(
+	'wp',
+	static function (): void {
+		$path   = wp_parse_url( $_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+		$status = array(
+			'gone'      => 410,
+			'forbidden' => 403,
+		)[ mode( (int) get_queried_object_id() ) ] ?? 0;
+		if ( ! $status || ! is_singular()
+			|| trailingslashit( (string) $path ) !== trailingslashit( (string) wp_parse_url( (string) get_permalink(), PHP_URL_PATH ) ) ) {
+			return;
+		}
+		status_header( $status );
+		if ( 410 === $status ) {
+			add_filter( 'template_include', static fn() => get_query_template( '404' ) );
+		}
+	},
+	11
+);
+
 // Themes often send any other path for a post to its permalink, keeping the query.
 // The "form" query chooses how this theme spells the permalink.
 add_action(

@@ -76,10 +76,12 @@ class Markdown_Endpoint {
 	}
 
 	/**
-	 * Resolve a Markdown path with VIP lookup, then verify a nested page path.
+	 * Resolve a Markdown path with VIP lookup, then verify a page path.
 	 *
-	 * Some hierarchical page URLs can be served by WordPress while URL-to-post
-	 * lookup misses them. The page fallback only accepts an exact canonical URL.
+	 * Some page URLs can be served by WordPress while URL-to-post lookup misses
+	 * them, such as pages that share a path shape with another post type's
+	 * rewrite. The page fallback only accepts an exact canonical URL. See
+	 * "A missed URL lookup falls back to the page" in `docs/DECISIONS.md`.
 	 *
 	 * @param string $post_path Post path without the Markdown suffix.
 	 * @return \WP_Post|null Resolved post.
@@ -92,9 +94,6 @@ class Markdown_Endpoint {
 		$post = $post_id ? get_post( $post_id ) : null;
 		if ( $post instanceof \WP_Post ) {
 			return $post;
-		}
-		if ( ! str_contains( $post_path, '/' ) ) {
-			return null;
 		}
 		$page = get_page_by_path( $post_path, OBJECT, 'page' );
 		if ( ! $page instanceof \WP_Post ) {
@@ -136,10 +135,14 @@ class Markdown_Endpoint {
 	 *
 	 * WordPress resolves the singular post and preview state before this hook.
 	 * A `/markdown` path was pointed at its post during `parse_request`.
+	 * A 404, 410 or 451 status already set, such as a redirect manager's 410,
+	 * means the site is not serving the post, so the request gets the page's
+	 * response. Other statuses, such as a paywall teaser's 403, keep Markdown.
+	 * See "Gone posts get the page's response" in `docs/DECISIONS.md`.
 	 */
 	public function maybe_serve_query(): void {
 		$post = $this->get_query_post();
-		if ( ! $post ) {
+		if ( ! $post || in_array( http_response_code(), array( 404, 410, 451 ), true ) ) {
 			return;
 		}
 

@@ -27,7 +27,9 @@ redirects and access rules. For a `/markdown` path, the plugin sets the main
 query during `parse_request`, so conditional tags such as `is_singular()` work
 as they do on the post's page. A site redirect from a `/markdown` path to the
 post's own permalink, such as a theme's canonical redirect, goes to the post's
-`?markdown=true` URL instead, which runs the access rules again.
+`?markdown=true` URL instead, which runs the access rules again. When a rule has
+already set a 404, 410 or 451 status, such as a redirect manager's 410, the
+plugin leaves the response to WordPress.
 
 ## Which content becomes Markdown
 
@@ -62,14 +64,17 @@ Conversion has two steps. `HTML_To_Markdown_Converter` reads the HTML into a
 tree of `Markdown_Node` objects, then `Markdown_Output_Writer` writes the tree
 out. The second step applies all spacing.
 
-An unregistered shortcode remains as text, as it does on the page. Core embeds use a readable preview when available, or retain
-their URL. Automatic embedding of bare URLs is turned off during conversion.
+An unregistered shortcode remains as text, as it does on the page. Core embeds
+keep their URL. Automatic embedding of bare URLs is turned off during
+conversion.
 
 The converter targets CommonMark, with GFM tables and strikethrough. It keeps
 headings, lists, links, images, quotes, captions, and code readable. Audio,
 video, and iframe sources generally become links instead of interactive
-players. It uses inline HTML when Markdown cannot preserve the original
-structure. The implementation draws on the deferred block model in
+players. It uses inline HTML only when Markdown cannot express the original
+formatting, such as subscript, superscript, or emphasis whose markers CommonMark
+would not read as emphasis. Inline quotations become the quotation marks a
+browser draws. The implementation draws on the deferred block model in
 [html-to-md](https://github.com/dmsnell/html-to-md).
 
 ## How the document is assembled
@@ -130,3 +135,5 @@ changes global `$post` from making later metadata or excerpts use another
 post. Direct converter calls also get the correct context.
 
 For the sampled usage counters, see [Analytics on WordPress VIP](../README.md#analytics-on-wordpress-vip).
+
+For the trade-offs behind this behavior, see [Decisions](DECISIONS.md).

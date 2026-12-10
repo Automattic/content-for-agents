@@ -73,13 +73,16 @@ most paywall and membership plugins use. The Markdown then matches the page: a
 teaser, a subscription message, or the full article. The plugin has no code
 specific to any membership product. When the site redirects a `/markdown` URL to
 the post's own page, as some themes do for unknown paths, the redirect goes to
-the post's `?markdown=true` URL instead.
+the post's `?markdown=true` URL instead. When the site answers the page with a
+404, 410 or 451 status, such as a 410 for a removed article, Markdown requests
+that the rule covers get that same response.
 
 Some rules are not covered, such as content hidden only by the theme template or
-by CSS or scripts in the browser, or a redirect that matches the page URL but
-not `/markdown`. These need a site
-integration. Check your gated articles before you rely on the output. See
-[Adapting the plugin to your site](SITE-SETUP.md).
+by CSS or scripts in the browser. These need a site integration. A redirect or
+410 rule that matches only the page URL does not cover `/markdown`, just as it
+does not cover WordPress's own `/embed/` and `/feed/` URLs for a post; use a
+rule that covers the paths under the page. Check your gated articles before you
+rely on the output. See [Adapting the plugin to your site](SITE-SETUP.md).
 
 Responses to requests with cookies or unrecognized query parameters are not
 stored in a shared cache.

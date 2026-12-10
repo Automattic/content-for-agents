@@ -36,10 +36,13 @@ fallback in place. Check articles whose descriptions come from a template as
 well as articles with a manually written description.
 
 Redirect and removal rules that run on `template_redirect` or earlier already
-apply to Markdown requests. A redirect from a `/markdown` path to the post's own
-permalink keeps Markdown, at the cost of one extra hop. To send that request to
-the HTML page instead, include `markdown=false` in the redirect target, or veto
-the post with `content_for_agents_can_serve_markdown`. A rule that matches only the page URL
+apply to Markdown requests. A rule that sets a 404, 410 or 451 status gives the
+Markdown requests it covers the page's error response. Other statuses,
+such as a teaser's 403, still get Markdown with that status. A redirect from a
+`/markdown` path to the post's own permalink keeps Markdown, at the cost of one
+extra hop. To send that request to the HTML page instead, include
+`markdown=false` in the redirect target, or veto the post with
+`content_for_agents_can_serve_markdown`. A rule that matches only the page URL
 does not apply to `/markdown`. For that case, see
 [Redirected or removed articles](#redirected-or-removed-articles). Test an
 active redirect, a removed article, and an inactive rule. If redirect rules are
@@ -195,9 +198,14 @@ warnings retain normal WordPress behavior.
 
 ### Redirected or removed articles
 
-Veto the Markdown response and discovery link when the page URL no longer serves
-the post. This example uses Rank Math's active-rule matcher, including
-redirects and 410 Gone rules. For another redirect system, replace the class
+A redirect or 410 rule that matches only a post's exact path does not cover the
+URLs under it: WordPress's own `/embed/` and `/feed/` endpoints, and `/markdown`.
+The simplest fix is a prefix or wildcard rule for the post's path, such as
+`/old-post/*`, so all of them follow the page.
+
+When rules must stay exact, veto the Markdown response and discovery link when
+the page URL no longer serves the post. This example uses Rank Math's
+active-rule matcher, including redirects and 410 Gone rules. For another redirect system, replace the class
 checks and matcher with its read-only check.
 
 ```php
