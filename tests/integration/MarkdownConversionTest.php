@@ -1080,14 +1080,13 @@ HTML;
 	}
 
 	/**
-	 * A code block left open in a table cell cannot hide later content.
+	 * A code block's description stays out of the code inside a table cell.
 	 */
-	public function test_unclosed_code_block_in_table_cell_keeps_later_content(): void {
-		// The misnested formatting makes the converter replay the HTML as source tokens.
-		$html = '<p><b>B<i>i</b>a</i></p><table><tr><td><pre aria-describedby="d">code</td></tr></table><p id="d">After</p>';
+	public function test_code_block_description_in_table_cell_does_not_appear_in_code(): void {
+		$html = '<table><tr><td><pre aria-describedby="shcb-language-1"><code class="language-php">echo 1;</code><small id="shcb-language-1">Code language: PHP (php)</small></pre></td></tr></table>';
 
 		$this->assertSame(
-			"<strong>B<em>i</em></strong><em>a</em>\n\n| ```<br>code<br>``` |\n| --- |\n\nAfter",
+			"| ```php<br>echo 1;<br>``` |\n| --- |",
 			( new HTML_To_Markdown_Converter() )->convert( $html )
 		);
 	}

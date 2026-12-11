@@ -341,7 +341,8 @@ final class HTML_To_Markdown_Converter {
 			}
 			$text = $processor->get_modifiable_text();
 			if ( null !== $context->pre_code ) {
-				$context->pre_code .= $text;
+				$context->pre_code    .= $text;
+				$context->pre_has_code = $context->pre_has_code || '' !== trim( $text );
 				return;
 			}
 			$this->inline_buffer( $context )->append_text( $text );
@@ -389,9 +390,13 @@ final class HTML_To_Markdown_Converter {
 			if ( $is_closer ) {
 				$this->flush_code( $context );
 			} else {
+				// Split on HTML whitespace. Real code blocks name one or two IDs; the cap bounds crafted lists.
+				$ids = preg_split( '/[ \t\n\f\r]+/', $this->string_attribute( $processor, 'aria-describedby' ), -1, PREG_SPLIT_NO_EMPTY );
+
 				$context->pre_code            = '';
+				$context->pre_has_code        = false;
 				$context->pre_language        = $this->code_language( $processor );
-				$context->pre_description_ids = preg_split( '/\s+/', $this->string_attribute( $processor, 'aria-describedby' ), -1, PREG_SPLIT_NO_EMPTY );
+				$context->pre_description_ids = array_flip( array_slice( $ids, 0, 16 ) );
 			}
 			return;
 		}
@@ -549,7 +554,7 @@ final class HTML_To_Markdown_Converter {
 	}
 
 	/**
-	 * Whether an element describes the code block it follows, such as a language label.
+	 * Whether an element inside the open PRE describes it, such as a language label after the code.
 	 *
 	 * Only content after some code is skipped, so a description that points at the code itself keeps it.
 	 *
@@ -557,9 +562,9 @@ final class HTML_To_Markdown_Converter {
 	 * @param Markdown_Conversion_Context $context   Conversion context for the current document or table cell.
 	 */
 	private function is_code_description( WP_HTML_Tag_Processor $processor, Markdown_Conversion_Context $context ): bool {
-		return ! empty( $context->pre_description_ids )
-			&& '' !== trim( (string) $context->pre_code )
-			&& in_array( $this->string_attribute( $processor, 'id' ), $context->pre_description_ids, true );
+		return null !== $context->pre_code
+			&& $context->pre_has_code
+			&& isset( $context->pre_description_ids[ $this->string_attribute( $processor, 'id' ) ] );
 	}
 
 	/** Read an explicit syntax language from a code element's class list. */
@@ -592,8 +597,7 @@ final class HTML_To_Markdown_Converter {
 			$content .= "\n";
 		}
 		$context->add( 'code', $fence . ( $context->pre_language ?? '' ) . "\n" . $content . $fence );
-		$context->pre_code            = null;
-		$context->pre_language        = null;
-		$context->pre_description_ids = array();
+		$context->pre_code     = null;
+		$context->pre_language = null;
 	}
 }
