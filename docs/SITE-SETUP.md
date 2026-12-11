@@ -248,7 +248,7 @@ add_filter(
 | `content_for_agents_can_serve_markdown`    | Receives `true`, post, and `response` or `discovery`. Return `false` to veto access. It cannot override WordPress access checks. Exceptions and `WP_Error` deny access and are logged.                                                               |
 | `content_for_agents_can_cache_markdown`    | Receives `true` and post when core rules permit shared caching. Return `false` for private, no-store response headers. Exceptions and `WP_Error` disable shared caching and are logged.                                                              |
 | `content_for_agents_block_{block-name}`    | Receives a registered callback result, parsed block, and post. Return a string (including `''`) or `null`; empty output suppresses the block. Failures keep the original callback result. This filter runs only when a block callback is registered. |
-| `content_for_agents_content_signal_values` | Receives the stored values or defaults. Return an array of site-wide values for `ai-train`, `search`, and `ai-input`, or an empty array to omit the signal. Failures keep the stored/default values.                                                 |
+| `content_for_agents_content_signal_values` | Receives the default values. Return an array of site-wide values for `ai-train`, `search`, and `ai-input`, or an empty array to omit the signal. Failures keep the default values.                                                                   |
 
 `content_for_agents_register_block_callbacks` is the registration action used
 above. `content_for_agents_set_context` and `content_for_agents_clear_context`
@@ -267,12 +267,15 @@ description is trimmed from the supplied Markdown.
 
 Content-Signal defaults to `search=yes, ai-input=yes`. It omits `ai-train`, so
 the plugin neither grants nor restricts training on the site's behalf. To send
-`ai-train`, add it to the values the filter receives, or store all three values
-in the `content_for_agents_content_signal` option. A stored or filtered array
+`ai-train`, add it to the values the filter receives. The filtered array
 replaces the default, and keys missing from it are not sent. The filter accepts
 booleans, `yes`/`no`, `true`/`false`, and `1`/`0`. Unknown keys and values are
-omitted. Its result takes precedence over the stored option. The header and
-public site's `robots.txt` use the same site-wide values.
+omitted. The header and public site's `robots.txt` use the same site-wide
+values.
+
+Earlier versions also read the `content_for_agents_content_signal` option.
+The plugin now ignores it. If your site saved values there, return them from
+the filter instead, or the default is sent.
 
 ### Access and cache rules
 

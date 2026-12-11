@@ -173,18 +173,15 @@ class Markdown_Response {
 	}
 
 	/**
-	 * Get the Content-Signal value from site options and code-level overrides.
+	 * Get the Content-Signal value from the defaults and code-level overrides.
 	 *
 	 * @param int $post_id Response post ID, or zero outside a post response.
 	 * @return string Header value (e.g. search=yes, ai-input=yes).
 	 */
 	public static function get_content_signal_header( int $post_id = 0 ) {
-		$options = get_option(
-			'content_for_agents_content_signal',
-			array(
-				'search'   => 'yes',
-				'ai-input' => 'yes',
-			)
+		$defaults = array(
+			'search'   => 'yes',
+			'ai-input' => 'yes',
 		);
 
 		/**
@@ -193,26 +190,22 @@ class Markdown_Response {
 		 * Return an array keyed by ai-train, search, and ai-input. An empty array
 		 * suppresses the signal. Values are normalized below.
 		 *
-		 * @param mixed $options Stored values, or the defaults when none are saved.
+		 * @param array $defaults The default values.
 		 */
-		$stored = $options;
 		try {
-			$options = Post_Context::preserve( static fn() => apply_filters( 'content_for_agents_content_signal_values', $options ) );
+			$options = Post_Context::preserve( static fn() => apply_filters( 'content_for_agents_content_signal_values', $defaults ) );
 			if ( is_wp_error( $options ) ) {
 				Markdown_Conversion_Logger::log( $options, $post_id );
-				$options = $stored;
-			} elseif ( ! is_array( $options ) && is_array( $stored ) ) {
+				$options = $defaults;
+			} elseif ( ! is_array( $options ) ) {
 				Markdown_Conversion_Logger::log( new \WP_Error( 'content_for_agents_signal_value', 'Content-Signal filter returned a non-array value.' ), $post_id );
-				$options = $stored;
+				$options = $defaults;
 			}
 		} catch ( \Throwable $error ) {
 			Markdown_Conversion_Logger::log( new \WP_Error( 'content_for_agents_signal_filter_exception', 'Content-Signal filtering failed.', $error ), $post_id );
-			$options = $stored;
+			$options = $defaults;
 		}
 
-		if ( ! is_array( $options ) ) {
-			return '';
-		}
 		$parts = array();
 		foreach ( array( 'ai-train', 'search', 'ai-input' ) as $key ) {
 			if ( ! array_key_exists( $key, $options ) ) {

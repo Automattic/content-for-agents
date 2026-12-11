@@ -118,4 +118,6 @@ two site-level usage counters. It does not send post IDs, URLs, or content.
 The site-wide Content-Signal values appear in Markdown response headers and,
 on public WordPress sites, in `robots.txt`. By default, `search` and `ai-input`
 are `yes` and `ai-train` is not sent, so the plugin does not state a training
-preference for your site. Your site team can configure all three values.
+preference for your site. Your site team can configure all three values in
+code. Values saved in the Content-Signal option by earlier versions are no
+longer used.

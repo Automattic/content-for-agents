@@ -132,7 +132,7 @@ reads as separate lines. Revisit if sites report split phrases.
 
 ## 2026-12-11: The default Content-Signal leaves out `ai-train`
 
-Sites that never set the Content-Signal option sent `ai-train=yes` in Markdown
+Sites that never configured Content-Signal sent `ai-train=yes` in Markdown
 headers and `robots.txt`. That grants AI training permission that nobody at
 the site chose. A model cannot unlearn content after training on it.
 
@@ -143,5 +143,21 @@ agents is the plugin's purpose, so `search` and `ai-input` stay `yes`.
 A default of `ai-train=no` is more cautious, but it still states a preference
 for the site. Keeping `ai-train=yes` changes no output, but it speaks for
 sites on a commercially sensitive choice. The cost: sites that want
-`ai-train=yes` must now set the option or the
+`ai-train=yes` must now add it with the
 `content_for_agents_content_signal_values` filter.
+
+## 2026-12-11: Content-Signal comes only from the filter
+
+Sites could set Content-Signal in two ways: the
+`content_for_agents_content_signal` option, written by site code or WP-CLI, or
+the `content_for_agents_content_signal_values` filter. No screen shows the
+option, so a forgotten saved value could override the default unnoticed,
+including an old `ai-train=yes`.
+
+The plugin no longer reads the option. The filter is the only way to change
+the signal, and the plugin stores no settings of its own.
+
+Keeping the read would honor every saved value, but it keeps a second,
+invisible configuration path. The cost: a site that saved values in the
+option gets the default until it moves them into the filter. If it saved
+`ai-train=no` or `search=no`, those restrictions stop being sent until then.
