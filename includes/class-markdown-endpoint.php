@@ -76,12 +76,10 @@ class Markdown_Endpoint {
 	}
 
 	/**
-	 * Resolve a Markdown path with VIP lookup, then verify a page path.
+	 * Resolve a Markdown path with VIP lookup, then verify a nested page path.
 	 *
-	 * Some page URLs can be served by WordPress while URL-to-post lookup misses
-	 * them, such as pages that share a path shape with another post type's
-	 * rewrite. The page fallback only accepts an exact canonical URL. See
-	 * "A missed URL lookup falls back to the page" in `docs/DECISIONS.md`.
+	 * Some hierarchical page URLs can be served by WordPress while URL-to-post
+	 * lookup misses them. The page fallback only accepts an exact canonical URL.
 	 *
 	 * @param string $post_path Post path without the Markdown suffix.
 	 * @return \WP_Post|null Resolved post.
@@ -94,6 +92,9 @@ class Markdown_Endpoint {
 		$post = $post_id ? get_post( $post_id ) : null;
 		if ( $post instanceof \WP_Post ) {
 			return $post;
+		}
+		if ( ! str_contains( $post_path, '/' ) ) {
+			return null;
 		}
 		$page = get_page_by_path( $post_path, OBJECT, 'page' );
 		if ( ! $page instanceof \WP_Post ) {

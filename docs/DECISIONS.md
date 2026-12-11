@@ -60,17 +60,6 @@ The alternatives were redirecting `/markdown` to `?markdown=true`, which makes
 the path URL pointless, or rewriting the request path, which hides the Markdown
 request from other code. The cost: sites with exact-path rules must widen them.
 
-## 2026-12-10: A missed URL lookup falls back to the page
-
-VIP's URL-to-post lookup can miss a page that WordPress serves, such as a page
-whose path shares a shape with another post type's rewrite.
-
-When the lookup misses a top-level or nested page path, the plugin accepts the
-page whose permalink exactly matches the request.
-
-The alternative was the fallback for nested paths only, which leaves top-level
-pages with a 404. The cost: one extra page query on a lookup miss.
-
 ## 2026-12-10: Layout matches the browser
 
 Trunk's converter wrote some structures differently from the rendered page,
