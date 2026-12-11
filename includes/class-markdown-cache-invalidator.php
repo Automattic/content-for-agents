@@ -181,7 +181,6 @@ class Markdown_Cache_Invalidator {
 	 * VIP Cron Control handles remaining batches through the WordPress cron API
 	 * so a taxonomy or profile edit does not process thousands of posts in one save.
 	 * VIP deduplicates URL requests and sends them asynchronously on shutdown.
-	 * This is an internal cron callback, not an integration query API.
 	 *
 	 * @param array $relation Author or taxonomy query constraints.
 	 * @param int   $after_id Last ID purged by the previous batch.
@@ -211,6 +210,8 @@ class Markdown_Cache_Invalidator {
 				'no_found_rows'          => true,
 				'update_post_meta_cache' => false,
 				'update_post_term_cache' => false,
+				// The ID cursor below is a posts_where filter.
+				'suppress_filters'       => false,
 			)
 		);
 		// An ID cursor remains valid if earlier posts are deleted or reassigned.
@@ -227,6 +228,8 @@ class Markdown_Cache_Invalidator {
 		} finally {
 			remove_filter( 'posts_where', $where, 10 );
 		}
+		// Load the batch's posts in one query instead of one lookup per post.
+		_prime_post_caches( $query->posts, false, false );
 		foreach ( $query->posts as $id ) {
 			self::invalidate_post( (int) $id );
 		}
