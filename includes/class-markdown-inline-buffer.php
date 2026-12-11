@@ -15,9 +15,8 @@ final class Markdown_Inline_Buffer {
 	/**
 	 * Formats written inside emphasis whose syntax starts and ends with
 	 * punctuation, which can stop an emphasis marker beside it. Links are not
-	 * listed: a link that fills the emphasis is written outside its markers.
-	 * A link at only one edge, such as `**[link](/x) tail**` after a letter,
-	 * is not handled yet.
+	 * listed: a link that fills the emphasis is written outside its markers,
+	 * so `prepare_events()` checks link edges separately.
 	 */
 	private const WRAPPERS = array( 'code', 'q', 'sub', 'sup' );
 
@@ -293,9 +292,18 @@ final class Markdown_Inline_Buffer {
 					$last  = $this->visible[ $event['last_item'] ];
 					// HTML only where CommonMark would not read the markers; see "Markdown before HTML" in `docs/DECISIONS.md`.
 					// A wrapper at an edge, such as a code span or quote, puts its punctuation next to the marker.
-					$opens  = ! ( $first['punctuation'] || $first['raw_depth'] > $event['raw_wrapper_depth'] )
+					// So does a link inside the emphasis that starts or ends with it; one that fills it is written outside.
+					$link_starts = false;
+					$link_ends   = false;
+					foreach ( $this->events as $other ) {
+						if ( 'link' === $other['type'] && isset( $other['first_item'] ) && '' !== trim( $other['href'] ) ) {
+							$link_starts = $link_starts || ( $other['first_item'] === $event['first_item'] && $other['last_item'] < $event['last_item'] );
+							$link_ends   = $link_ends || ( $other['last_item'] === $event['last_item'] && $other['first_item'] > $event['first_item'] );
+						}
+					}
+					$opens  = ! ( $first['punctuation'] || $first['raw_depth'] > $event['raw_wrapper_depth'] || $link_starts )
 						|| self::can_flank( preg_match( '/(.)\z/us', substr( $this->text, 0, $event['first_position'] ), $before ) ? $before[1] : '' );
-					$closes = ! ( $last['end_punctuation'] || $last['raw_depth'] > $event['raw_wrapper_depth'] )
+					$closes = ! ( $last['end_punctuation'] || $last['raw_depth'] > $event['raw_wrapper_depth'] || $link_ends )
 						|| self::can_flank( preg_match( '/^(.)/us', substr( $this->text, $event['last_position'] ), $after ) ? $after[1] : '' );
 					if ( ( $event['force_html'] ?? false ) || $first['break'] || $last['break'] || ( 'caption' !== $event['type'] && ( ! $opens || ! $closes || ( 'del' === $tag && '~' === substr( $this->text, $event['first_position'], 1 ) ) ) ) ) {
 						$this->events[ $index ]['marker']   = '<' . $tag . '>';
