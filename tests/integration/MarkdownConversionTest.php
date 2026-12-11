@@ -1073,9 +1073,10 @@ HTML;
 	 * A description that points at the code itself keeps the code.
 	 */
 	public function test_code_block_description_of_the_code_keeps_it(): void {
+		// An earlier code block and whitespace before the code do not count as code.
 		$this->assertSame(
-			"```\necho 1;\n```",
-			( new HTML_To_Markdown_Converter() )->convert( '<pre aria-describedby="c"><code id="c">echo 1;</code></pre>' )
+			"```\necho 0;\n```\n\n```\n \necho 1;\n```",
+			( new HTML_To_Markdown_Converter() )->convert( '<pre>echo 0;</pre><pre aria-describedby="c"> <br><code id="c">echo 1;</code></pre>' )
 		);
 	}
 
