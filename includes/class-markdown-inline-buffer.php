@@ -124,7 +124,7 @@ final class Markdown_Inline_Buffer {
 
 	/** Figure captions use the same format boundaries as inline emphasis. */
 	public function append_caption_boundary( bool $opening ): void {
-		$this->add_event( 'caption', $opening, array() );
+		$this->add_event( 'caption', $opening, array( 'tag' => 'FIGCAPTION' ) );
 	}
 
 	/** Add a token or a boundary continued across a block flush. */
@@ -147,6 +147,10 @@ final class Markdown_Inline_Buffer {
 			$this->record_visible_item( strlen( $this->text ), strlen( $this->text ), 'image' === $type, 'image' === $type, 'break' === $type );
 		} elseif ( ! in_array( $type, array( 'break', 'image' ), true ) ) {
 			if ( $opening ) {
+				if ( 'q' === $type ) {
+					// Quotes open around this one, to alternate double and single marks.
+					$this->events[ $index ]['quote_depth'] = count( array_filter( $this->open, fn( int $open ): bool => 'q' === $this->events[ $open ]['type'] ) );
+				}
 				$this->open[] = $index;
 				if ( in_array( $type, self::WRAPPERS, true ) ) {
 					++$this->raw_wrapper_depth;
@@ -205,6 +209,11 @@ final class Markdown_Inline_Buffer {
 
 	/** Record range boundaries while the HTML processor walks visible content. */
 	private function record_visible_text( string $chunk ): void {
+		// Spaces are part of a code span, so ranges around it start and end with the span.
+		if ( '' !== $chunk && in_array( 'code', array_map( fn( int $open ): string => $this->events[ $open ]['type'], $this->open ), true ) ) {
+			$this->record_visible_item( strlen( $this->text ), strlen( $this->text ) + strlen( $chunk ), false, false );
+			return;
+		}
 		if ( ! preg_match( '/\S/u', $chunk, $first, PREG_OFFSET_CAPTURE ) ) {
 			return;
 		}
@@ -244,17 +253,26 @@ final class Markdown_Inline_Buffer {
 	private function prepare_events(): void {
 		// A break at the edge of a format other than emphasis needs HTML syntax: Markdown markers cannot flank it reliably.
 		$edge_breaks = array();
+		// Where the shortest link starting at each item ends, and where the shortest link ending at each item starts.
+		$link_ends_from  = array();
+		$link_starts_for = array();
+		foreach ( $this->events as $event ) {
+			if ( 'link' === $event['type'] && isset( $event['first_item'] ) && '' !== trim( $event['href'] ) ) {
+				$link_ends_from[ $event['first_item'] ] = min( $link_ends_from[ $event['first_item'] ] ?? PHP_INT_MAX, $event['last_item'] );
+				$link_starts_for[ $event['last_item'] ] = max( $link_starts_for[ $event['last_item'] ] ?? PHP_INT_MIN, $event['first_item'] );
+			}
+		}
 		foreach ( $this->events as $index => $event ) {
 			if ( ! $event['opening'] || ! isset( $event['mate'] ) ) {
 				continue;
 			}
 			$closing = $event['mate'];
 			if ( isset( $event['first_item'] ) && in_array( $event['type'], array( 'strong', 'em', 'del' ), true ) ) {
-				// Breaks at the edges of emphasis move outside its markers.
-				while ( $event['first_item'] <= $event['last_item'] && $this->visible[ $event['first_item'] ]['break'] ) {
+				// Breaks at the edges of emphasis move outside its markers, unless they are inside a wrapper within it, such as a code span or quote.
+				while ( $event['first_item'] <= $event['last_item'] && $this->visible[ $event['first_item'] ]['break'] && $this->visible[ $event['first_item'] ]['raw_depth'] <= $event['raw_wrapper_depth'] ) {
 					++$event['first_item'];
 				}
-				while ( $event['first_item'] <= $event['last_item'] && $this->visible[ $event['last_item'] ]['break'] ) {
+				while ( $event['first_item'] <= $event['last_item'] && $this->visible[ $event['last_item'] ]['break'] && $this->visible[ $event['last_item'] ]['raw_depth'] <= $event['raw_wrapper_depth'] ) {
 					--$event['last_item'];
 				}
 				if ( $event['first_item'] > $event['last_item'] ) {
@@ -293,17 +311,11 @@ final class Markdown_Inline_Buffer {
 					// HTML only where CommonMark would not read the markers; see "Markdown before HTML" in `docs/DECISIONS.md`.
 					// A wrapper at an edge, such as a code span or quote, puts its punctuation next to the marker.
 					// So does a link inside the emphasis that starts or ends with it; one that fills it is written outside.
-					$link_starts = false;
-					$link_ends   = false;
-					foreach ( $this->events as $other ) {
-						if ( 'link' === $other['type'] && isset( $other['first_item'] ) && '' !== trim( $other['href'] ) ) {
-							$link_starts = $link_starts || ( $other['first_item'] === $event['first_item'] && $other['last_item'] < $event['last_item'] );
-							$link_ends   = $link_ends || ( $other['last_item'] === $event['last_item'] && $other['first_item'] > $event['first_item'] );
-						}
-					}
-					$opens  = ! ( $first['punctuation'] || $first['raw_depth'] > $event['raw_wrapper_depth'] || $link_starts )
+					$link_starts = ( $link_ends_from[ $event['first_item'] ] ?? PHP_INT_MAX ) < $event['last_item'];
+					$link_ends   = ( $link_starts_for[ $event['last_item'] ] ?? PHP_INT_MIN ) > $event['first_item'];
+					$opens       = ! ( $first['punctuation'] || $first['raw_depth'] > $event['raw_wrapper_depth'] || $link_starts )
 						|| self::can_flank( preg_match( '/(.)\z/us', substr( $this->text, 0, $event['first_position'] ), $before ) ? $before[1] : '' );
-					$closes = ! ( $last['end_punctuation'] || $last['raw_depth'] > $event['raw_wrapper_depth'] || $link_ends )
+					$closes      = ! ( $last['end_punctuation'] || $last['raw_depth'] > $event['raw_wrapper_depth'] || $link_ends )
 						|| self::can_flank( preg_match( '/^(.)/us', substr( $this->text, $event['last_position'] ), $after ) ? $after[1] : '' );
 					if ( ( $event['force_html'] ?? false ) || $first['break'] || $last['break'] || ( 'caption' !== $event['type'] && ( ! $opens || ! $closes || ( 'del' === $tag && '~' === substr( $this->text, $event['first_position'], 1 ) ) ) ) ) {
 						$this->events[ $index ]['marker']   = '<' . $tag . '>';
@@ -316,8 +328,7 @@ final class Markdown_Inline_Buffer {
 					$markers = array( '<' . $event['type'] . '>', '</' . $event['type'] . '>' );
 					if ( 'q' === $event['type'] ) {
 						// Markdown has no inline quote syntax; write the marks a browser draws, single inside double.
-						$outer   = array_filter( $this->events, static fn( array $other, int $other_index ): bool => 'q' === $other['type'] && $other['opening'] && $other_index < $index && ( $other['mate'] ?? -1 ) > $index, ARRAY_FILTER_USE_BOTH );
-						$markers = count( $outer ) % 2 ? array( '‘', '’' ) : array( '“', '”' );
+						$markers = $event['quote_depth'] % 2 ? array( '‘', '’' ) : array( '“', '”' );
 					}
 					$this->events[ $index ]['marker']   = $markers[0];
 					$this->events[ $closing ]['marker'] = $markers[1];

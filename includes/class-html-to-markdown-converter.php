@@ -69,8 +69,10 @@ final class HTML_To_Markdown_Converter {
 		$this->paired   = array();
 		$this->resolved = array();
 		if ( '' !== $this->marker && preg_match_all( '~<!--/' . preg_quote( $this->marker, '~' ) . ':(\d+)-->~', $html, $ends ) ) {
+			preg_match_all( '~<!--' . preg_quote( $this->marker, '~' ) . ':(\d+)-->~', $html, $starts );
+			$opened = array_flip( $starts[1] );
 			foreach ( $ends[1] as $id ) {
-				$this->paired[ (int) $id ] = str_contains( $html, "<!--{$this->marker}:$id-->" );
+				$this->paired[ (int) $id ] = isset( $opened[ $id ] );
 			}
 		}
 		$processor = WP_HTML_Processor::create_fragment( $html );

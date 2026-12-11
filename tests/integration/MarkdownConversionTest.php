@@ -499,6 +499,10 @@ class MarkdownConversionTest extends \WP_UnitTestCase {
 			'_Part italic rest_',
 			( new HTML_To_Markdown_Converter() )->convert( '<figure><figcaption>Part <i>italic</i> rest</figcaption></figure>' )
 		);
+		$this->assertSame(
+			'<strong>_x_</strong>_y_',
+			( new HTML_To_Markdown_Converter() )->convert( '<b><figure><figcaption>x</b>y</figcaption></figure>' )
+		);
 	}
 
 	/**
