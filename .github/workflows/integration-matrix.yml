@@ -44,11 +44,8 @@ jobs:
       - name: Check documentation and configuration formatting
         run: npm run format:check
 
-      - name: Start WordPress environment
-        run: npx wp-env start --config=.wp-env.test.json
-
-      - name: Run integration tests
-        run: npm run test:integration
+      - name: Run tests
+        run: npm run test
 
   result:
     name: Result

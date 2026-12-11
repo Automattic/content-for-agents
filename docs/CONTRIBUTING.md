@@ -61,11 +61,11 @@ The plugin deliberately uses a small, direct bootstrap:
 content-for-agents.php
   -> plugins_loaded: Bootstrap creates and registers the modules
   -> init: supported post types and block callbacks are registered
-  -> parse_request: /markdown requests are handled
+  -> parse_request: /markdown paths point the main query at their post
   -> wp_headers: eligible HTML pages add Vary: Accept
-  -> template_redirect: markdown=true and Accept requests are handled
+  -> template_redirect (last): all Markdown requests are served
   -> Markdown_Response: access and response behavior are applied
-  -> Markdown_Converter: blocks are resolved and converted
+  -> Markdown_Converter: the_content is rendered and converted
   -> Frontmatter: document metadata is assembled
   -> Markdown_Response: final body filter and headers
 ```
@@ -75,17 +75,17 @@ VIP edge URLs separately from the request flow.
 
 The main responsibilities are divided as follows:
 
-| Area                            | Primary classes                                                                  |
-| ------------------------------- | -------------------------------------------------------------------------------- |
-| Plugin initialization and hooks | `Bootstrap`, `Loader`                                                            |
-| Dedicated Markdown URLs         | `Markdown_Endpoint`, `Markdown_Response`                                         |
-| Block conversion                | `Markdown_Converter`, `Block_Markdown_Registry`                                  |
-| Conversion diagnostics          | `Markdown_Conversion_Logger`                                                     |
-| HTML conversion                 | `HTML_To_Markdown_Converter`, `Markdown_Inline_Buffer`, `Markdown_Output_Writer` |
-| Document metadata               | `Frontmatter`                                                                    |
-| Discovery                       | `Discovery`, `Robots_Txt`                                                        |
-| Cache invalidation              | `Markdown_Cache_Invalidator`                                                     |
-| Analytics                       | `Markdown_Stats`                                                                 |
+| Area                            | Primary classes                                                                                                                                    |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plugin initialization and hooks | `Bootstrap`, `Loader`                                                                                                                              |
+| Dedicated Markdown URLs         | `Markdown_Endpoint`, `Markdown_Response`                                                                                                           |
+| Block conversion                | `Markdown_Converter`, `Block_Markdown_Registry`                                                                                                    |
+| Conversion diagnostics          | `Markdown_Conversion_Logger`                                                                                                                       |
+| HTML conversion                 | `HTML_To_Markdown_Converter`, `Markdown_Node`, `Markdown_Block`, `Markdown_Conversion_Context`, `Markdown_Inline_Buffer`, `Markdown_Output_Writer` |
+| Document metadata               | `Frontmatter`                                                                                                                                      |
+| Discovery                       | `Discovery`, `Robots_Txt`                                                                                                                          |
+| Cache invalidation              | `Markdown_Cache_Invalidator`                                                                                                                       |
+| Analytics                       | `Markdown_Stats`                                                                                                                                   |
 
 Public PHP classes are direct members of the `Content_For_Agents` namespace.
 Integration plugins use their own namespaces and autoloaders. Preserve the
@@ -94,11 +94,10 @@ callback precedence, options, metadata, or cache behavior.
 
 The `/markdown` endpoint uses WordPress's normalized path during
 `parse_request`. It does not use stored rewrite rules or activation hooks;
-VIP application loaders may not run activation hooks. The `markdown=true`
-endpoint and `Accept: text/markdown` negotiation run during
-`template_redirect`, after WordPress resolves the post. They use the original
-main query rather than the mutable global post. Neither looks up
-unresolved post IDs. The plugin selects Markdown when the Accept value
+VIP application loaders may not run activation hooks. All routes are served at
+the end of `template_redirect`, so redirects and access rules run first. They
+use the original main query rather than the mutable global post, and do not
+look up unresolved post IDs. The plugin selects Markdown when the Accept value
 contains the lowercase `text/markdown` string, including in `q=0` or quoted
 parameters. Keep this behavior consistent with shared cache variants on the
 supported hosting platform.
@@ -112,18 +111,20 @@ Markdown requests for the URL bypass the cache.
 
 ## Choose the right test layer
 
-| Layer                 | What it verifies                                                               | Command or method                    |
-| --------------------- | ------------------------------------------------------------------------------ | ------------------------------------ |
-| PHP unit              | Isolated behavior that does not require WordPress                              | `composer test:unit`                 |
-| WordPress integration | WordPress hooks, conversion, Markdown structure, and access behavior           | `npm run test:integration`           |
-| Manual UI             | Public Markdown output in a real browser                                       | Exercise public URLs in a browser    |
-| VIP deployment        | Edge caching, purge propagation, provider services, and application load order | Verify in the target VIP application |
+| Layer                 | What it verifies                                                               |
+| --------------------- | ------------------------------------------------------------------------------ |
+| PHP unit              | Isolated behavior that does not require WordPress                              |
+| WordPress integration | WordPress hooks, conversion, Markdown structure, and access behavior           |
+| End to end            | HTTP requests: URLs, signed-in users, access rules, and response headers       |
+| Manual UI             | Public Markdown output in a real browser                                       |
+| VIP deployment        | Edge caching, purge propagation, provider services, and application load order |
 
-Start the test site with `npx wp-env start --config=.wp-env.test.json` before
-running the integration suite. Its bootstrap loads the base plugin. The suite
-uses a development-only Markdown parser to check how a reader interprets the
-exact-output fixtures. Deployment checks cannot be fully reproduced by
-`wp-env`.
+`npm run test` starts the test site and runs the unit, integration, and end to
+end tests. The integration bootstrap loads the base plugin and uses a
+development-only Markdown parser to check how a reader interprets the
+exact-output fixtures. The end to end tests in `tests/e2e/` send requests to the
+test site, where `tests/e2e/fixtures-plugin/` stands in for paywall and block
+plugins. Deployment checks cannot be fully reproduced by `wp-env`.
 
 Tests should be added at the lowest layer that proves the behavior. Changes to
 WordPress hooks, permissions, conversion integration, or cache invalidation
@@ -139,10 +140,8 @@ the complete set:
 composer validate --strict
 composer check-platform-reqs
 composer phpcs
-composer test:unit
 npm run format:check
-npx wp-env start --config=.wp-env.test.json
-npm run test:integration
+npm run test
 git diff --check
 ```
 

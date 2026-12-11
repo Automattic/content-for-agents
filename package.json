@@ -8,7 +8,8 @@
     "format": "npm run cmd:format -- --write",
     "format:check": "npm run cmd:format -- --check",
     "plugin-zip": "git archive --format=zip --output=content-for-agents.zip HEAD content-for-agents.php includes docs README.md LICENSE",
-    "test:integration": "wp-env run cli --config=.wp-env.test.json --env-cwd=\"wp-content/plugins/$(basename \"$(git rev-parse --show-toplevel)\")\" env WP_TESTS_DIR=/wordpress-phpunit ./vendor/bin/phpunit -c phpunit-integration.xml"
+    "cmd:test:integration": "wp-env run cli --config=.wp-env.test.json --env-cwd=\"wp-content/plugins/$(basename \"$(git rev-parse --show-toplevel)\")\" env WP_TESTS_DIR=/wordpress-phpunit WORDPRESS_TABLE_PREFIX=wptests_ ./vendor/bin/phpunit -c phpunit-integration.xml",
+    "test": "wp-env start --config=.wp-env.test.json && composer test:unit && npm run cmd:test:integration && ./vendor/bin/phpunit -c phpunit-e2e.xml"
   },
   "devDependencies": {
     "@wordpress/env": "^12.1.0",
