@@ -176,13 +176,12 @@ class Markdown_Response {
 	 * Get the Content-Signal value from site options and code-level overrides.
 	 *
 	 * @param int $post_id Response post ID, or zero outside a post response.
-	 * @return string Header value (e.g. ai-train=yes, search=yes, ai-input=yes).
+	 * @return string Header value (e.g. search=yes, ai-input=yes).
 	 */
 	public static function get_content_signal_header( int $post_id = 0 ) {
 		$options = get_option(
 			'content_for_agents_content_signal',
 			array(
-				'ai-train' => 'yes',
 				'search'   => 'yes',
 				'ai-input' => 'yes',
 			)

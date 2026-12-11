@@ -129,3 +129,19 @@ The `is-nowrap` class only controls wrapping on narrow screens, so it cannot
 tell a split phrase from separate items. Joining every no-wrap row would merge
 items that are meant to be separate. The cost: a phrase split across row items
 reads as separate lines. Revisit if sites report split phrases.
+
+## 2026-12-11: The default Content-Signal leaves out `ai-train`
+
+Sites that never set the Content-Signal option sent `ai-train=yes` in Markdown
+headers and `robots.txt`. That grants AI training permission that nobody at
+the site chose. A model cannot unlearn content after training on it.
+
+The default is `search=yes, ai-input=yes`. The Content Signals Policy says an
+absent signal neither grants nor restricts permission. Serving content to
+agents is the plugin's purpose, so `search` and `ai-input` stay `yes`.
+
+A default of `ai-train=no` is more cautious, but it still states a preference
+for the site. Keeping `ai-train=yes` changes no output, but it speaks for
+sites on a commercially sensitive choice. The cost: sites that want
+`ai-train=yes` must now set the option or the
+`content_for_agents_content_signal_values` filter.
