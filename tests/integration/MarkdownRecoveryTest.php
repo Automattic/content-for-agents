@@ -65,8 +65,6 @@ class MarkdownRecoveryTest extends \WP_UnitTestCase {
 		} else {
 			add_filter( $hook, $fail );
 		}
-		$prefix = static fn( string $value ): string => $value . get_the_title() . "\n\n";
-		add_filter( 'content_for_agents_markdown_prefix', $prefix );
 		$caller = new Post_Context( $other );
 		try {
 			$control = new Post_Context( $target );
@@ -86,7 +84,6 @@ class MarkdownRecoveryTest extends \WP_UnitTestCase {
 		} finally {
 			$caller->restore();
 			remove_filter( $hook, $fail );
-			remove_filter( 'content_for_agents_markdown_prefix', $prefix );
 			remove_shortcode( 'cfa_context_failure' );
 			unregister_block_type( $name );
 		}
@@ -179,7 +176,7 @@ class MarkdownRecoveryTest extends \WP_UnitTestCase {
 	/** @return array Filter hooks and failure modes. */
 	public function filter_failure_provider(): array {
 		$cases = array();
-		foreach ( array( 'pre_markdown', 'after_markdown', 'markdown_prefix', 'frontmatter' ) as $hook ) {
+		foreach ( array( 'pre_markdown', 'after_markdown', 'frontmatter' ) as $hook ) {
 			foreach ( array( 'throw', 'error', 'invalid' ) as $failure ) {
 				$cases[ $hook . '-' . $failure ] = array( 'content_for_agents_' . $hook, $failure );
 			}
@@ -404,6 +401,51 @@ class MarkdownRecoveryTest extends \WP_UnitTestCase {
 			$this->assertSame( "Child.\n\nTail.", ( new Markdown_Converter() )->post_to_markdown( $post ) );
 		} finally {
 			remove_shortcode( 'cfa_fragment_failure' );
+		}
+	}
+
+	/**
+	 * Conversion leaves WordPress's filters, shortcodes, blocks and loop as it found them.
+	 */
+	public function test_conversion_restores_wordpress_state(): void {
+		add_shortcode( 'cfa_state', static fn(): string => 'Shortcode.' );
+		register_block_type( 'content-for-agents/state', array( 'render_callback' => static fn(): string => '<p>Block.</p>' ) );
+		$content_filter = static fn( string $content ): string => $content;
+		add_filter( 'the_content', $content_filter );
+		add_filter( 'render_block', $content_filter );
+		// Shares the embed filter's priority, so a changed order shows.
+		$early_filter = static fn( string $content ): string => $content;
+		add_filter( 'the_content', $early_filter, 8 );
+		// Stands in for the video provider, so an active autoembed would show a player.
+		$provider = static fn(): string => '<p>Player.</p>';
+		add_filter( 'pre_oembed_result', $provider );
+		try {
+			$post_id = self::factory()->post->create( array( 'post_content' => "https://www.youtube.com/watch?v=state\n\n<!-- wp:content-for-agents/state /-->[cfa_state]" ) );
+			$this->go_to( get_permalink( $post_id ) );
+			// WordPress itself moves wpautop when it first renders blocks.
+			apply_filters( 'the_content', get_post( $post_id )->post_content );
+			$type   = \WP_Block_Type_Registry::get_instance()->get_registered( 'content-for-agents/state' );
+			$state  = static fn(): array => array(
+				$GLOBALS['wp_filter']['the_content']->callbacks,
+				$GLOBALS['wp_filter']['render_block']->callbacks,
+				$GLOBALS['shortcode_tags'],
+				$type->render_callback,
+				$GLOBALS['wp_query']->in_the_loop,
+			);
+			$before = $state();
+
+			$markdown = ( new Markdown_Converter() )->post_to_markdown( $post_id );
+
+			$this->assertSame( "https://www.youtube.com/watch?v=state\n\nBlock.\n\nShortcode.", $markdown );
+			// PHPUnit cannot print hooks at PHP_INT_MAX, so compare without a diff.
+			$this->assertTrue( $before === $state(), 'Conversion changed WordPress state.' );
+		} finally {
+			remove_filter( 'the_content', $content_filter );
+			remove_filter( 'the_content', $early_filter, 8 );
+			remove_filter( 'pre_oembed_result', $provider );
+			remove_filter( 'render_block', $content_filter );
+			remove_shortcode( 'cfa_state' );
+			unregister_block_type( 'content-for-agents/state' );
 		}
 	}
 }

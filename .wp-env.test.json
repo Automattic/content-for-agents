@@ -9,5 +9,5 @@
   "phpVersion": "8.2",
   "port": 8911,
   "testsEnvironment": false,
-  "plugins": ["."]
+  "plugins": [".", "./tests/e2e/fixtures-plugin"]
 }

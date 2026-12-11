@@ -756,6 +756,29 @@ class MarkdownEndpointTest extends \WP_UnitTestCase {
 	}
 
 	/**
+	 * The posts page lists posts, so no Markdown URL is advertised for it.
+	 */
+	public function test_get_url_is_empty_for_the_posts_page(): void {
+		$this->configure_permalink_structure( '/%postname%/' );
+		$page_id = self::factory()->post->create(
+			array(
+				'post_name'   => 'blog',
+				'post_status' => 'publish',
+				'post_type'   => 'page',
+			)
+		);
+		update_option( 'show_on_front', 'page' );
+		update_option( 'page_for_posts', $page_id );
+
+		try {
+			$this->assertSame( '', Markdown_Endpoint::get_url( $page_id ) );
+			$this->assertFalse( $this->endpoint->can_serve_path_for_test( get_post( $page_id ) ) );
+		} finally {
+			update_option( 'page_for_posts', 0 );
+		}
+	}
+
+	/**
 	 * A real child page owns its URL, while its parent uses the query endpoint.
 	 */
 	public function test_markdown_child_page_takes_precedence_over_parent_path(): void {
@@ -781,6 +804,7 @@ class MarkdownEndpointTest extends \WP_UnitTestCase {
 		$wp          = new \WP();
 		$wp->request = 'parent/markdown';
 		$this->endpoint->maybe_serve( $wp );
+		$this->assertSame( array(), $wp->query_vars );
 		$this->assertSame( '', Markdown_Endpoint::get_path_url( $parent_id ) );
 		$this->assertSame( Markdown_Endpoint::get_query_url( $parent_id ), Markdown_Endpoint::get_url( $parent_id ) );
 		$this->assertSame( home_url( '/parent/markdown/markdown' ), Markdown_Endpoint::get_url( $child_id ) );
@@ -796,6 +820,7 @@ class MarkdownEndpointTest extends \WP_UnitTestCase {
 		add_filter( 'url_to_postid', $force_miss );
 		try {
 			$this->endpoint->maybe_serve( $wp );
+			$this->assertSame( array(), $wp->query_vars );
 			$this->assertSame( '', Markdown_Endpoint::get_path_url( $parent_id ) );
 		} finally {
 			remove_filter( 'url_to_postid', $force_miss );

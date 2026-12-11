@@ -5,7 +5,7 @@
  *
  * Derived from WordPress/ai's Markdown Feeds experiment, PR #194, at commit
  * 3504700a6cec86dce5280683a58baf405cef3099. Uses the WordPress HTML API
- * for parsing and Markdown_Output_Writer for output formatting.
+ * for parsing into a Markdown_Node tree, which Markdown_Output_Writer renders.
  *
  * @see https://github.com/WordPress/ai/pull/194
  *
@@ -26,17 +26,37 @@ use WP_HTML_Tag_Processor;
  */
 final class HTML_To_Markdown_Converter {
 	/**
-	 * Shared Markdown output rules for document and table cell contexts.
+	 * Escaping and rendering.
 	 *
 	 * @var Markdown_Output_Writer
 	 */
 	private Markdown_Output_Writer $writer;
 
+	/** Prefix of the comments that mark callback blocks. */
+	private string $marker;
+
+	/** @var callable|null Gets a marked block's Markdown. A null result keeps the block's HTML. */
+	private $resolve;
+
+	/** @var array<int, bool> Whether each mark has both an opening and a closing comment. */
+	private array $paired = array();
+
+	/** The last document read. */
+	private ?Markdown_Node $document = null;
+
+	/** @var array<int, string|null> Callback results, reused if the document is parsed twice. */
+	private array $resolved = array();
+
 	/**
-	 * Initialize the output writer.
+	 * Set up rendering and the optional block marks.
+	 *
+	 * @param string        $marker  Optional. Prefix of the block marks.
+	 * @param callable|null $resolve Optional. Receives a mark number and returns ?string.
 	 */
-	public function __construct() {
-		$this->writer = new Markdown_Output_Writer();
+	public function __construct( string $marker = '', ?callable $resolve = null ) {
+		$this->writer  = new Markdown_Output_Writer();
+		$this->marker  = $marker;
+		$this->resolve = $resolve;
 	}
 
 	/**
@@ -46,40 +66,83 @@ final class HTML_To_Markdown_Converter {
 	 * @return string Markdown output.
 	 */
 	public function convert( string $html ): string {
+		$this->paired   = array();
+		$this->resolved = array();
+		if ( '' !== $this->marker && preg_match_all( '~<!--/' . preg_quote( $this->marker, '~' ) . ':(\d+)-->~', $html, $ends ) ) {
+			preg_match_all( '~<!--' . preg_quote( $this->marker, '~' ) . ':(\d+)-->~', $html, $starts );
+			$opened = array_flip( $starts[1] );
+			foreach ( $ends[1] as $id ) {
+				$this->paired[ (int) $id ] = isset( $opened[ $id ] );
+			}
+		}
 		$processor = WP_HTML_Processor::create_fragment( $html );
-		$markdown  = $this->convert_with_processor( $processor );
+		$document  = $this->read_document( $processor );
 
 		if ( WP_HTML_Processor::ERROR_UNSUPPORTED === $processor->get_last_error() ) {
 			// The tree-aware processor can stop at markup it cannot repair. Replay
 			// from the start with source tokens so later post content is retained.
-			$markdown = $this->convert_with_processor( new WP_HTML_Tag_Processor( $html ) );
+			$document = $this->read_document( new WP_HTML_Tag_Processor( $html ) );
 		}
 
-		return trim( $markdown );
+		$this->document = $document;
+		return trim( $this->writer->render( $document ) );
+	}
+
+	/** Get the visible text of the last document, a line per block. */
+	public function text(): string {
+		return $this->document?->text() ?? '';
 	}
 
 	/**
-	 * Converts HTML into Markdown using a provided HTML API processor.
+	 * Reads HTML into a document tree using a provided HTML API processor.
 	 *
 	 * @param WP_HTML_Tag_Processor $processor Processor instance.
-	 * @return string Markdown output.
+	 * @return Markdown_Node Document tree.
 	 */
-	private function convert_with_processor( WP_HTML_Tag_Processor $processor ): string {
+	private function read_document( WP_HTML_Tag_Processor $processor ): Markdown_Node {
 		$document      = new Markdown_Conversion_Context();
-		$table_state   = array(
-			'cell'            => null,
-			'in_caption'      => false,
-			'depth'           => 0,
-			'current_row'     => array(),
-			'header_row_done' => false,
-		);
+		$cell          = null;
+		$table_depth   = 0;
 		$hidden_stack  = array();
 		$heading_depth = 0;
 		$video_stack   = array();
 
+		// Mark number of the block being replaced, or kept as HTML after a callback failure.
+		$replaced = null;
+		$failed   = null;
+
 		while ( $processor->next_token() ) {
 			$token_type = $processor->get_token_type();
-			if ( '#tag' !== $token_type && '#text' !== $token_type ) {
+			// Marks inside a hidden element are skipped with the rest of it.
+			if ( '#comment' === $token_type && '' !== $this->marker && empty( $hidden_stack ) ) {
+				$comment = $processor->get_modifiable_text();
+				if ( null !== $replaced ) {
+					$replaced = "/{$this->marker}:$replaced" === $comment ? null : $replaced;
+				} elseif ( null !== $failed ) {
+					$failed = "/{$this->marker}:$failed" === $comment ? null : $failed;
+				} elseif ( "{$this->marker}:break" === $comment ) {
+					$context = $cell ?? $document;
+					$this->flush_inline( $context );
+					if ( 'list' !== $context->current()->kind ) {
+						$context->add( 'blank_line' );
+					}
+				} elseif ( str_starts_with( $comment, "{$this->marker}:" ) ) {
+					$id = (int) substr( $comment, strlen( $this->marker ) + 1 );
+					if ( ! empty( $this->paired[ $id ] ) ) {
+						if ( ! array_key_exists( $id, $this->resolved ) ) {
+							$this->resolved[ $id ] = ( $this->resolve )( $id );
+						}
+						if ( null === $this->resolved[ $id ] ) {
+							$failed = $id;
+						} else {
+							$replaced = $id;
+							$this->add_callback_markdown( $cell ?? $document, $this->resolved[ $id ] );
+						}
+					}
+				}
+				continue;
+			}
+			if ( null !== $replaced || ( '#tag' !== $token_type && '#text' !== $token_type ) ) {
 				continue;
 			}
 			$token_name = $processor->get_token_name();
@@ -139,7 +202,7 @@ final class HTML_To_Markdown_Converter {
 			}
 
 			if ( $is_tag && 'LITE-YOUTUBE' === $token_name ) {
-				$this->flush_inline( null !== $table_state['cell'] ? $table_state['cell'] : $document );
+				$this->flush_inline( $cell ?? $document );
 				if ( $is_closer ) {
 					$link = array_pop( $video_stack );
 				} else {
@@ -151,125 +214,114 @@ final class HTML_To_Markdown_Converter {
 					continue;
 				}
 				if ( $link ) {
-					$context = null !== $table_state['cell'] ? $table_state['cell'] : $document;
-					$this->writer->ensure_blank_line( $context->output, $context->at_line_start );
-					$this->writer->append_text( $context->output, $link, $context->at_line_start, true );
-					$this->writer->ensure_blank_line( $context->output, $context->at_line_start );
+					( $cell ?? $document )->add( 'standalone', $link );
 				}
 				continue;
 			}
 
 			if ( $is_tag && in_array( $token_name, array( 'TABLE', 'TR', 'TH', 'TD' ), true ) ) {
-				$this->flush_inline( null !== $table_state['cell'] ? $table_state['cell'] : $document );
+				$this->flush_inline( $cell ?? $document );
 			}
-			if ( $this->handle_table_token( $processor, $token_name, $is_closer, $document, $table_state ) ) {
+			if ( $this->handle_table_token( $token_name, $is_closer, $document, $cell, $table_depth ) ) {
 				continue;
 			}
 
-			if ( null !== $table_state['cell'] ) {
-				$this->convert_token( $processor, $token_name, $is_closer, $table_state['cell'], true );
-			} else {
-				$this->convert_token( $processor, $token_name, $is_closer, $document, 0 < $heading_depth );
-			}
+			$this->convert_token( $processor, $token_name, $is_closer, $cell ?? $document, null !== $cell || 0 < $heading_depth );
 		}
 
+		// A source that ends inside a table keeps the open cell's text.
+		if ( $cell ) {
+			$this->flush_inline( $cell );
+			$this->close_table_cell( $cell );
+		}
 		$this->flush_inline( $document );
 		$this->flush_code( $document );
-		$this->writer->finish_open_blocks( $document );
-		return $document->output;
+		return $document->root;
+	}
+
+	/**
+	 * Add a block callback's Markdown as its own block, or as an item of an open list.
+	 *
+	 * @param Markdown_Conversion_Context $context  Reading context.
+	 * @param string                      $markdown Block Markdown.
+	 */
+	private function add_callback_markdown( Markdown_Conversion_Context $context, string $markdown ): void {
+		if ( '' === trim( $markdown ) ) {
+			return;
+		}
+		$this->flush_inline( $context );
+		if ( $context->inside( 'quote' ) ) {
+			$markdown = (string) preg_replace( '/^[ \t]+$/m', '', $markdown );
+		}
+		$context->add( 'callback', $markdown );
 	}
 
 	/**
 	 * Handle table boundaries and cells before ordinary token conversion.
 	 *
-	 * @param WP_HTML_Tag_Processor       $processor   Current processor.
-	 * @param string|null                 $token_name  Current token name.
-	 * @param bool                        $is_closer   Whether the token closes a tag.
-	 * @param Markdown_Conversion_Context $document Document context.
-	 * @param array                       $table_state Table context (by reference).
+	 * @param string|null                      $token_name Current token name.
+	 * @param bool                             $is_closer  Whether the token closes a tag.
+	 * @param Markdown_Conversion_Context      $document   Document context.
+	 * @param Markdown_Conversion_Context|null $cell       Open cell (by reference).
+	 * @param int                              $depth      Number of open tables (by reference).
 	 * @return bool Whether the token was consumed as table structure.
 	 */
-	private function handle_table_token( WP_HTML_Tag_Processor $processor, ?string $token_name, bool $is_closer, Markdown_Conversion_Context $document, array &$table_state ): bool {
+	private function handle_table_token( ?string $token_name, bool $is_closer, Markdown_Conversion_Context $document, ?Markdown_Conversion_Context &$cell, int &$depth ): bool {
 		if ( 'TABLE' === $token_name ) {
 			if ( ! $is_closer ) {
-				if ( 0 === $table_state['depth'] ) {
-					$this->writer->ensure_blank_line( $document->output, $document->at_line_start );
-				} elseif ( null !== $table_state['cell'] ) {
-					$this->writer->append_newline( $table_state['cell']->output, $table_state['cell']->at_line_start );
+				if ( 0 === $depth ) {
+					$document->open( new Markdown_Node( 'table' ) );
+				} else {
+					$cell?->add( 'newline' );
 				}
-				++$table_state['depth'];
-			} elseif ( 1 < $table_state['depth'] ) {
-				--$table_state['depth'];
-				if ( null !== $table_state['cell'] ) {
-					$this->writer->append_newline( $table_state['cell']->output, $table_state['cell']->at_line_start );
-				}
-			} elseif ( 1 === $table_state['depth'] ) {
-				if ( $table_state['in_caption'] ) {
+				++$depth;
+			} elseif ( 1 < $depth ) {
+				--$depth;
+				$cell?->add( 'newline' );
+			} elseif ( 1 === $depth ) {
+				if ( $document->inside( 'caption' ) ) {
 					$this->flush_inline( $document );
-					$this->writer->ensure_blank_line( $document->output, $document->at_line_start );
 				}
-				$this->close_table_cell( $table_state['cell'], $table_state['current_row'] );
-				$this->emit_table_row( $document, $table_state['current_row'], $table_state['header_row_done'] );
-				$table_state['depth']           = 0;
-				$table_state['in_caption']      = false;
-				$table_state['header_row_done'] = false;
-				$this->writer->ensure_blank_line( $document->output, $document->at_line_start );
+				$this->close_table_cell( $cell );
+				$document->close_through( 'table' );
+				$depth = 0;
 			}
 			return true;
 		}
 
-		if ( 1 === $table_state['depth'] && 'CAPTION' === $token_name ) {
+		if ( 1 === $depth && 'CAPTION' === $token_name ) {
 			if ( $is_closer ) {
 				$this->flush_inline( $document );
-				$this->writer->ensure_blank_line( $document->output, $document->at_line_start );
+				$document->close_through( 'caption' );
 			} else {
-				$this->writer->ensure_blank_line( $document->output, $document->at_line_start );
-			}
-			$table_state['in_caption'] = ! $is_closer;
-			return true;
-		}
-
-		$is_table_structure = in_array( $token_name, array( 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TH', 'TD' ), true );
-		if ( 1 < $table_state['depth'] && $is_table_structure ) {
-			// Flatten nested tables into the outer cell. Nested cell and row
-			// boundaries become line boundaries in that cell.
-			if ( $is_closer && null !== $table_state['cell'] && in_array( $token_name, array( 'TH', 'TD', 'TR' ), true ) ) {
-				$this->writer->append_newline( $table_state['cell']->output, $table_state['cell']->at_line_start );
+				$document->open( new Markdown_Node( 'caption' ) );
 			}
 			return true;
 		}
 
-		if ( 1 === $table_state['depth'] && 'TR' === $token_name ) {
-			if ( $is_closer ) {
-				$this->close_table_cell( $table_state['cell'], $table_state['current_row'] );
-				$this->emit_table_row( $document, $table_state['current_row'], $table_state['header_row_done'] );
-			}
-			return true;
-		}
-
-		if ( 1 === $table_state['depth'] && ( 'TH' === $token_name || 'TD' === $token_name ) ) {
-			if ( ! $is_closer ) {
-				$this->close_table_cell( $table_state['cell'], $table_state['current_row'] );
-				$table_state['cell'] = new Markdown_Conversion_Context();
+		if ( in_array( $token_name, array( 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TH', 'TD' ), true ) && 0 < $depth ) {
+			if ( 1 < $depth ) {
+				// Flatten nested tables into the outer cell. Nested cell and row
+				// boundaries become line boundaries in that cell.
+				if ( $is_closer && in_array( $token_name, array( 'TH', 'TD', 'TR' ), true ) ) {
+					$cell?->add( 'newline' );
+				}
+			} elseif ( 'TR' === $token_name && $is_closer ) {
+				$this->close_table_cell( $cell );
+				$document->add( 'row_end' );
+			} elseif ( 'TH' === $token_name || 'TD' === $token_name ) {
 				// Colspan and rowspan are intentionally unsupported. Each TH or
 				// TD produces exactly one Markdown cell.
-			} else {
-				$this->close_table_cell( $table_state['cell'], $table_state['current_row'] );
+				$this->close_table_cell( $cell );
+				if ( ! $is_closer ) {
+					$cell = new Markdown_Conversion_Context( $document->add( 'cell' ) );
+				}
 			}
 			return true;
 		}
 
-		if ( 1 === $table_state['depth'] && $is_table_structure ) {
-			// THEAD, TBODY, and TFOOT only group rows.
-			return true;
-		}
-
-		if ( 0 < $table_state['depth'] && null === $table_state['cell'] && ! $table_state['in_caption'] ) {
-			// Ignore whitespace and unsupported content outside cells and captions.
-			return true;
-		}
-
-		return false;
+		// Ignore whitespace and unsupported content outside cells and captions.
+		return 0 < $depth && null === $cell && ! $document->inside( 'caption' );
 	}
 
 	/**
@@ -295,11 +347,6 @@ final class HTML_To_Markdown_Converter {
 			return;
 		}
 
-		// Skip script/style tokens entirely.
-		if ( 'SCRIPT' === $token_name || 'STYLE' === $token_name ) {
-			return;
-		}
-
 		if ( ! empty( $context->media_stack ) && ! in_array( $token_name, array( 'AUDIO', 'VIDEO', 'SOURCE' ), true ) ) {
 			return;
 		}
@@ -315,23 +362,25 @@ final class HTML_To_Markdown_Converter {
 			$this->inline_buffer( $context )->append_tag( $processor, $token_name, $is_closer, $literal_break );
 			return;
 		}
-		if ( null !== $token_name && ( in_array( $token_name, array( 'P', 'DIV', 'SECTION', 'ARTICLE', 'ASIDE', 'HEADER', 'FOOTER', 'MAIN', 'NAV', 'BLOCKQUOTE', 'PRE', 'FIGURE', 'UL', 'OL', 'LI', 'HR', 'CITE', 'IFRAME', 'AUDIO', 'VIDEO', 'SOURCE' ), true ) || preg_match( '/^H[1-6]$/', $token_name ) ) ) {
+		if ( null !== $token_name && ( in_array( $token_name, array( 'P', 'DIV', 'SECTION', 'ARTICLE', 'ASIDE', 'HEADER', 'FOOTER', 'MAIN', 'NAV', 'DETAILS', 'SUMMARY', 'DIALOG', 'BLOCKQUOTE', 'PRE', 'FIGURE', 'UL', 'OL', 'LI', 'HR', 'CITE', 'IFRAME', 'AUDIO', 'VIDEO', 'SOURCE' ), true ) || preg_match( '/^H[1-6]$/', $token_name ) ) ) {
 			$this->flush_inline( $context );
 		}
 		if ( 'HR' === $token_name && ! $is_closer ) {
-			$this->writer->ensure_blank_line( $context->output, $context->at_line_start );
-			$this->writer->append_line( $context->output, '---', $context->at_line_start );
-			$this->writer->ensure_blank_line( $context->output, $context->at_line_start );
+			$context->add( 'standalone', '---' );
 			return;
 		}
 
-		if ( in_array( $token_name, array( 'P', 'DIV', 'SECTION', 'ARTICLE', 'ASIDE', 'HEADER', 'FOOTER', 'MAIN', 'NAV' ), true ) ) {
-			$this->writer->block_boundary( $context, $is_closer, ! in_array( $token_name, array( 'P', 'DIV' ), true ) );
+		if ( in_array( $token_name, array( 'P', 'DIV', 'SECTION', 'ARTICLE', 'ASIDE', 'HEADER', 'FOOTER', 'MAIN', 'NAV', 'DETAILS', 'SUMMARY', 'DIALOG' ), true ) ) {
+			if ( $is_closer ) {
+				$context->close( 'block' );
+			} else {
+				$context->open( new Markdown_Node( 'block' ) );
+			}
 			return;
 		}
 
 		if ( 'BLOCKQUOTE' === $token_name ) {
-			$this->writer->quote_boundary( $context, $is_closer );
+			$is_closer ? $context->close( 'quote' ) : $context->open( new Markdown_Node( 'quote' ) );
 			return;
 		}
 
@@ -339,7 +388,6 @@ final class HTML_To_Markdown_Converter {
 			if ( $is_closer ) {
 				$this->flush_code( $context );
 			} else {
-				$this->writer->mark_item_block( $context );
 				$context->pre_code     = '';
 				$context->pre_language = $this->code_language( $processor );
 			}
@@ -349,9 +397,7 @@ final class HTML_To_Markdown_Converter {
 		if ( 'IFRAME' === $token_name && ! $is_closer ) {
 			$src = $this->string_attribute( $processor, 'src' );
 			if ( '' !== $src ) {
-				$this->writer->ensure_blank_line( $context->output, $context->at_line_start );
-				$this->writer->append_text( $context->output, '[Embedded media](' . $this->writer->escape_markdown_destination( $src ) . ')', $context->at_line_start, true );
-				$this->writer->ensure_blank_line( $context->output, $context->at_line_start );
+				$context->add( 'standalone', '[Embedded media](' . $this->writer->escape_markdown_destination( $src ) . ')' );
 			}
 			return;
 		}
@@ -367,7 +413,7 @@ final class HTML_To_Markdown_Converter {
 					'has_src' => '' !== $src,
 				);
 				if ( '' !== $src ) {
-					$this->writer->append_text( $context->output, '[' . ucfirst( strtolower( $token_name ) ) . '](' . $this->writer->escape_markdown_destination( $src ) . ')', $context->at_line_start, true );
+					$context->add( 'text', '[' . ucfirst( strtolower( $token_name ) ) . '](' . $this->writer->escape_markdown_destination( $src ) . ')' );
 				}
 			}
 			return;
@@ -377,27 +423,25 @@ final class HTML_To_Markdown_Converter {
 			$index = count( $context->media_stack ) - 1;
 			$src   = $this->string_attribute( $processor, 'src' );
 			if ( ! $context->media_stack[ $index ]['has_src'] && '' !== $src ) {
-				$this->writer->append_text( $context->output, '[' . ucfirst( strtolower( $context->media_stack[ $index ]['type'] ) ) . '](' . $this->writer->escape_markdown_destination( $src ) . ')', $context->at_line_start, true );
+				$context->add( 'text', '[' . ucfirst( strtolower( $context->media_stack[ $index ]['type'] ) ) . '](' . $this->writer->escape_markdown_destination( $src ) . ')' );
 				$context->media_stack[ $index ]['has_src'] = true;
 			}
 			return;
 		}
 
 		if ( 'FIGURE' === $token_name ) {
-			if ( $this->writer->has_active_list_item( $context ) ) {
-				if ( $is_closer ) {
-					$this->writer->ensure_newline( $context->output, $context->at_line_start );
-				}
-				return;
+			if ( ! $context->in_list_item() ) {
+				$context->add( 'blank_line' );
+			} elseif ( $is_closer ) {
+				$context->add( 'ensure_newline' );
 			}
-			$this->writer->ensure_blank_line( $context->output, $context->at_line_start );
 			return;
 		}
 
 		if ( 'FIGCAPTION' === $token_name ) {
 			if ( ! $is_closer ) {
 				$this->flush_inline( $context );
-				$this->writer->ensure_newline( $context->output, $context->at_line_start );
+				$context->add( 'ensure_newline' );
 				$this->inline_buffer( $context )->append_caption_boundary( true );
 			} else {
 				$this->inline_buffer( $context )->append_caption_boundary( false );
@@ -408,22 +452,26 @@ final class HTML_To_Markdown_Converter {
 
 		if ( 'CITE' === $token_name ) {
 			if ( ! $is_closer ) {
-				if ( $this->writer->in_quote( $context ) ) {
-					$this->writer->ensure_newline( $context->output, $context->at_line_start );
+				if ( $context->inside( 'quote' ) ) {
+					$context->add( 'ensure_newline' );
 				}
-				$this->writer->append_text( $context->output, '— ', $context->at_line_start, true );
+				$context->add( 'text', '— ' );
 			}
 			return;
 		}
 
 		if ( 'UL' === $token_name || 'OL' === $token_name ) {
-			$start = ! $is_closer && 'OL' === $token_name ? $processor->get_attribute( 'start' ) : null;
-			$this->writer->list_boundary( $context, $token_name, $is_closer, null !== $start ? (int) $start : null );
+			if ( $is_closer ) {
+				$context->close( 'list' );
+			} else {
+				$start = 'OL' === $token_name ? $processor->get_attribute( 'start' ) : null;
+				$context->open( new Markdown_Node( 'list', ordered: 'OL' === $token_name, start: null !== $start ? max( -999999999, min( (int) $start, 999999999 ) ) : 1 ) );
+			}
 			return;
 		}
 
 		if ( 'LI' === $token_name ) {
-			$this->writer->list_item_boundary( $context, $is_closer );
+			$is_closer ? $context->close( 'item' ) : $context->open( new Markdown_Node( 'item' ) );
 			return;
 		}
 
@@ -431,69 +479,23 @@ final class HTML_To_Markdown_Converter {
 			return;
 		}
 
-		if ( $is_closer ) {
-			$this->writer->ensure_blank_line( $context->output, $context->at_line_start );
-		} else {
-			$this->writer->ensure_blank_line( $context->output, $context->at_line_start );
-			$this->writer->append_text( $context->output, str_repeat( '#', (int) $matches[1] ) . ' ', $context->at_line_start, true );
+		$context->add( 'blank_line' );
+		if ( ! $is_closer ) {
+			$context->add( 'text', str_repeat( '#', (int) $matches[1] ) . ' ' );
 		}
 	}
 
 	/**
-	 * Finalizes the active table cell into the current row.
+	 * Finish reading the open table cell, if any.
 	 *
-	 * @param Markdown_Conversion_Context|null $cell Active cell context (by reference).
-	 * @param array      $current_row Current table row (by reference).
+	 * @param Markdown_Conversion_Context|null $cell Open cell (by reference).
 	 */
-	private function close_table_cell( ?Markdown_Conversion_Context &$cell, array &$current_row ): void {
+	private function close_table_cell( ?Markdown_Conversion_Context &$cell ): void {
 		if ( null === $cell ) {
 			return;
 		}
-
 		$this->flush_code( $cell );
-		$current_row[] = $this->format_table_cell( $cell->output );
-		$cell          = null;
-	}
-
-	/**
-	 * Emits the current table row and an optional header separator.
-	 *
-	 * @param Markdown_Conversion_Context $document Document conversion context.
-	 * @param array $current_row     Current table row (by reference).
-	 * @param bool  $header_row_done Whether the first row has been emitted (by reference).
-	 */
-	private function emit_table_row( Markdown_Conversion_Context $document, array &$current_row, bool &$header_row_done ): void {
-		if ( ! empty( $current_row ) ) {
-			$this->writer->append_line(
-				$document->output,
-				'| ' . implode( ' | ', $current_row ) . ' |',
-				$document->at_line_start
-			);
-
-			if ( ! $header_row_done ) {
-				$this->writer->append_line(
-					$document->output,
-					'|' . str_repeat( ' --- |', count( $current_row ) ),
-					$document->at_line_start
-				);
-				$header_row_done = true;
-			}
-		}
-
-		$current_row = array();
-	}
-
-	/**
-	 * Formats buffered table-cell content for a Markdown row.
-	 *
-	 * @param string $cell Buffered table-cell content.
-	 * @return string Formatted table-cell content.
-	 */
-	private function format_table_cell( string $cell ): string {
-		$cell = trim( $cell );
-		$cell = (string) preg_replace( '/[ \t]*\n+[ \t]*/', '<br>', $cell );
-
-		return str_replace( '|', '\\|', $cell );
+		$cell = null;
 	}
 
 	/**
@@ -534,19 +536,14 @@ final class HTML_To_Markdown_Converter {
 
 	/** Share one inline buffer across the current document or table cell. */
 	private function inline_buffer( Markdown_Conversion_Context $context ): Markdown_Inline_Buffer {
-		if ( null === $context->inline_buffer ) {
-			$context->inline_buffer = new Markdown_Inline_Buffer();
-		}
-		return $context->inline_buffer;
+		return $context->inline_buffer ??= new Markdown_Inline_Buffer();
 	}
 
 	/** Render inline content before a block or generated output takes over. */
 	private function flush_inline( Markdown_Conversion_Context $context ): void {
-		if ( null === $context->inline_buffer ) {
-			return;
+		if ( $context->inline_buffer ) {
+			$context->add( 'run', $context->inline_buffer->drain() );
 		}
-		$markdown = $context->inline_buffer->drain( $context->at_line_start );
-		$this->writer->append_text( $context->output, $markdown, $context->at_line_start, true );
 	}
 
 	/** Read an explicit syntax language from a code element's class list. */
@@ -565,25 +562,21 @@ final class HTML_To_Markdown_Converter {
 	}
 
 	/**
-	 * Emit complete or unclosed code content from a conversion context.
+	 * Add complete or unclosed code content as a fenced block.
 	 *
 	 * @param Markdown_Conversion_Context $context Conversion context.
 	 */
 	private function flush_code( Markdown_Conversion_Context $context ): void {
-		if ( null !== $context->pre_code ) {
-			$content = (string) $context->pre_code;
-			$fence   = $this->writer->code_delimiter( $content, 3 );
-
-			$context->pre_code = null;
-			$this->writer->ensure_blank_line( $context->output, $context->at_line_start );
-			$this->writer->append_line( $context->output, $fence . ( $context->pre_language ?? '' ), $context->at_line_start );
-			$this->writer->append_text( $context->output, $content, $context->at_line_start, true );
-			if ( ! $context->at_line_start ) {
-				$this->writer->append_newline( $context->output, $context->at_line_start, true );
-			}
-			$this->writer->append_line( $context->output, $fence, $context->at_line_start );
-			$this->writer->ensure_blank_line( $context->output, $context->at_line_start );
-			$context->pre_language = null;
+		if ( null === $context->pre_code ) {
+			return;
 		}
+		$content = str_replace( array( "\r\n", "\r" ), "\n", $context->pre_code );
+		$fence   = $this->writer->code_delimiter( $content, 3 );
+		if ( '' !== $content && ! str_ends_with( $content, "\n" ) ) {
+			$content .= "\n";
+		}
+		$context->add( 'code', $fence . ( $context->pre_language ?? '' ) . "\n" . $content . $fence );
+		$context->pre_code     = null;
+		$context->pre_language = null;
 	}
 }

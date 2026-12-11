@@ -27,7 +27,8 @@ such as `/news/story/?markdown=true`.
 
 Some sites use plain permalinks rather than readable paths. On those sites, a
 post's Markdown URL looks like `?p=123&markdown=true`. A static front page uses
-`/?markdown=true`. Tools can also request the normal post URL with
+`/?markdown=true`. Pages that list posts, including the posts page, have no
+Markdown version. Tools can also request the normal post URL with
 `Accept: text/markdown` on a GET or HEAD request. The header value must contain
 lowercase `text/markdown`; mixed-case spelling does not match. The plugin also
 matches that text when it appears in a parameter, even with `q=0`, so use an
@@ -38,9 +39,9 @@ explicit Markdown URL when standard content negotiation matters to your client.
 The Markdown response starts with metadata, followed by a title heading and
 the converted post content. Metadata includes the title, description, date,
 author, original URL, categories, and tags when available. The description
-uses the WordPress excerpt or the first segment of converted Markdown. The
-plugin works with Block Editor content, Classic Editor HTML, and posts that mix
-the two. It converts common content such as
+uses the post's excerpt. Without one, it uses the first 55 words of the filtered
+content. The plugin works with Block Editor content, Classic Editor
+HTML, and posts that mix the two. It converts common content such as
 headings, paragraphs, lists, links, images, tables, and code. Custom blocks may
 need a site-specific integration to produce the result you expect.
 
@@ -67,10 +68,24 @@ WordPress's post resolution and access checks. It does not make a private post
 public. The HTML page advertises a Markdown alternative only for a published,
 unprotected post that passes the plugin's discovery check.
 
-A separate paywall or login rule on an HTML page does not automatically cover
-the Markdown version. If your site has one, ask your site team to apply the same
-entitlement rule to every Markdown route and prevent visitor-specific output
-from entering a shared cache. See [Adapting the plugin to your site](SITE-SETUP.md).
+Markdown requests run the site's redirects and WordPress content filters, which
+most paywall and membership plugins use. The Markdown then matches the page: a
+teaser, a subscription message, or the full article. The plugin has no code
+specific to any membership product. When the site redirects a `/markdown` URL to
+the post's own page, as some themes do for unknown paths, the redirect goes to
+the post's `?markdown=true` URL instead. When the site answers the page with a
+404, 410 or 451 status, such as a 410 for a removed article, Markdown requests
+that the rule covers get that same response.
+
+Some rules are not covered, such as content hidden only by the theme template or
+by CSS or scripts in the browser. These need a site integration. A redirect or
+410 rule that matches only the page URL does not cover `/markdown`, just as it
+does not cover WordPress's own `/embed/` and `/feed/` URLs for a post; use a
+rule that covers the paths under the page. Check your gated articles before you
+rely on the output. See [Adapting the plugin to your site](SITE-SETUP.md).
+
+Responses to requests with cookies or unrecognized query parameters are not
+stored in a shared cache.
 
 ## When your site needs an integration
 
@@ -80,7 +95,9 @@ team to plan an integration when your site has:
 - A custom post type that should have Markdown versions.
 - A custom block whose Markdown does not match its visible HTML.
 - Article metadata that should appear in the Markdown version.
-- A paywall or another visitor-specific access rule.
+- A paywall that works only in the theme template, or an access rule based on
+  something other than cookies or login, such as location or a free-article
+  count.
 - Redirected or removed articles whose old Markdown URL should stop working.
 
 [Adapting the plugin to your site](SITE-SETUP.md) explains what to check with your site team.
@@ -92,7 +109,8 @@ Changes in separate integration data may need an additional purge from your
 site team. An edge-cached Markdown response may take a little time to refresh.
 Recovered responses can also be cached, including omitted blocks or fallback
 content, until normal expiry or a purge. Requests served from that cache do
-not run conversion or produce new conversion logs.
+not run conversion or produce new conversion logs. A response that omitted a
+block because its render filter failed is not cached.
 
 On production WordPress VIP sites, the plugin samples Markdown requests for
 two site-level usage counters. It does not send post IDs, URLs, or content.
