@@ -31,8 +31,9 @@ post's Markdown URL looks like `?p=123&markdown=true`. A static front page uses
 Markdown version. Tools can also request the normal post URL with
 `Accept: text/markdown` on a GET or HEAD request. The header value must contain
 lowercase `text/markdown`; mixed-case spelling does not match. The plugin also
-matches that text when it appears in a parameter, even with `q=0`, so use an
-explicit Markdown URL when standard content negotiation matters to your client.
+matches that text when it appears in a parameter, even with `q=0`. This stops
+cached HTML from being served to Markdown requests, so use an explicit Markdown
+URL when standard content negotiation matters to your client.
 
 ## What you receive
 
