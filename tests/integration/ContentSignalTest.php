@@ -16,6 +16,13 @@ use Content_For_Agents\Robots_Txt;
  * Covers site-wide Content-Signal overrides shared by Markdown and robots.txt.
  */
 class ContentSignalTest extends \WP_UnitTestCase {
+	/** Without a stored option, the signal grants search and agent input but says nothing about training. */
+	public function test_default_signal_omits_ai_train(): void {
+		delete_option( 'content_for_agents_content_signal' );
+
+		$this->assertSame( 'search=yes, ai-input=yes', Markdown_Response::get_content_signal_header() );
+	}
+
 	/** A failed signal filter preserves the saved policy rather than dropping it. */
 	public function test_failed_signal_filter_preserves_saved_values(): void {
 		update_option(
