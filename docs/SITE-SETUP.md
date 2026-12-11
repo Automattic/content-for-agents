@@ -267,12 +267,12 @@ description is trimmed from the supplied Markdown.
 
 Content-Signal defaults to `search=yes, ai-input=yes`. It omits `ai-train`, so
 the plugin neither grants nor restricts training on the site's behalf. To send
-`ai-train`, store all three values in the `content_for_agents_content_signal`
-option or return them from the filter. A stored or filtered array replaces the
-default, and keys missing from it are not sent. The filter accepts booleans,
-`yes`/`no`, `true`/`false`, and `1`/`0`. Unknown keys and values are omitted.
-Its result takes precedence over the stored option. The header and public
-site's `robots.txt` use the same site-wide values.
+`ai-train`, add it to the values the filter receives, or store all three values
+in the `content_for_agents_content_signal` option. A stored or filtered array
+replaces the default, and keys missing from it are not sent. The filter accepts
+booleans, `yes`/`no`, `true`/`false`, and `1`/`0`. Unknown keys and values are
+omitted. Its result takes precedence over the stored option. The header and
+public site's `robots.txt` use the same site-wide values.
 
 ### Access and cache rules
 
