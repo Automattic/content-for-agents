@@ -11,7 +11,7 @@ The supported runtime is WordPress 7.0 or newer, PHP 8.2 or newer, and the WordP
 - `content-for-agents.php` is the plugin entry point.
 - The entry point maps top-level plugin classes to files in `includes/`.
 - `includes/` contains the PHP implementation in the `Content_For_Agents` namespace.
-- `README.md` provides the project overview; `docs/PLUGIN-GUIDE.md` explains customer-visible behavior; `docs/SITE-SETUP.md` contains site adaptation guidance and the public extension contracts.
+- `README.md` provides the project overview; `docs/PLUGIN-GUIDE.md` explains customer-visible behavior; `docs/SITE-SETUP.md` contains site adaptation guidance and the public extension contracts; `docs/DECISIONS.md` records deliberate trade-offs.
 
 ## Development setup
 
@@ -31,10 +31,8 @@ Run these checks after making relevant changes:
 composer validate --strict
 composer check-platform-reqs
 composer phpcs
-composer test:unit
 npm run format:check
-npx wp-env start --config=.wp-env.test.json
-npm run test:integration
+npm run test
 git diff --check
 ```
 
@@ -46,10 +44,7 @@ Prefix new branch names by purpose, such as `feature/`, `bugfix/`, `docs/`, or `
 
 ## Pull requests
 
-- Follow `.github/pull_request_template.md` when proposing or opening a PR. Describe only changes between the branch and trunk, and replace the template's guidance with specific content.
-- Include relevant automated commands under Testing and reproducible steps with expected results under Manual testing. Remove a section when it does not apply.
-- Include screenshots for visual changes when they help review. Omit a screenshots section for changes without visuals.
-- Prepare the title and description for review before opening a PR unless the user has explicitly authorized opening it.
+Follow [.agents/skills/pull-request](.agents/skills/pull-request/SKILL.md) before opening or updating a PR; record significant trade-offs in `docs/DECISIONS.md`. `.claude/skills` links to `.agents/skills`.
 
 ## Generated files and dependencies
 

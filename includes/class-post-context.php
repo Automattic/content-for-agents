@@ -24,7 +24,8 @@ class Post_Context {
 	 */
 	public function __construct( ?\WP_Post $post = null ) {
 		foreach ( self::GLOBAL_KEYS as $key ) {
-			if ( array_key_exists( $key, $GLOBALS ) ) {
+			// isset() first: array_key_exists() copies $GLOBALS, and this runs around every guarded callback.
+			if ( isset( $GLOBALS[ $key ] ) || array_key_exists( $key, $GLOBALS ) ) {
 				$this->saved[ $key ] = $GLOBALS[ $key ];
 			}
 		}

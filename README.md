@@ -27,6 +27,8 @@ See [attribution](docs/NOTICE.md) and the [GPL license](LICENSE).
 - Applies WordPress permissions to private, draft, preview, and
   password-protected content. Authenticated and password-authorized responses
   send private, no-store headers.
+- Runs the site's redirects and content filters for Markdown requests, so most
+  paywalls apply.
 - Purges affected Markdown URLs when content changes.
 - Records sampled Markdown usage and block callback usage through MC Stats on production VIP sites.
 - Publishes Content-Signal values in Markdown headers and `robots.txt`.

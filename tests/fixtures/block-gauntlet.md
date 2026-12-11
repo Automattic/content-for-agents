@@ -40,7 +40,9 @@ SENTINEL-COLUMN-B column B.
 
 [SENTINEL-BUTTONS-CONTAINER SENTINEL-CTA-LINK action](https://example.com/action)
 
-SENTINEL-DETAILS summary: Nested details paragraph.
+SENTINEL-DETAILS summary:
+
+Nested details paragraph.
 
 ### SENTINEL-ACCORDION-QUESTION question
 

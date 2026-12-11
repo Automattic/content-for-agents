@@ -48,7 +48,7 @@ class Markdown_Response {
 		}
 
 		try {
-			self::send_headers( $title, get_permalink( $post ), $post->post_name, Markdown_Converter::estimate_tokens( $content ), self::get_content_signal_header( $post->ID ) );
+			self::send_headers( html_entity_decode( $title, ENT_QUOTES | ENT_HTML5, 'UTF-8' ), get_permalink( $post ), $post->post_name, Markdown_Converter::estimate_tokens( $content ), self::get_content_signal_header( $post->ID ) );
 		} catch ( \Throwable $error ) {
 			Markdown_Conversion_Logger::log( new \WP_Error( 'content_for_agents_header_exception', 'Markdown header preparation failed.', $error ), $post->ID );
 			header( 'Content-Type: text/markdown; charset=utf-8' );
@@ -56,7 +56,8 @@ class Markdown_Response {
 			header( 'X-Robots-Tag: noindex' );
 			header( 'Content-Disposition: inline; filename="document.md"' );
 		}
-		if ( ! $cacheable ) {
+		// Do not cache a response that skipped a failing filter.
+		if ( ! $cacheable || $converter->skipped_filter() ) {
 			try {
 				nocache_headers();
 			} catch ( \Throwable $error ) {
@@ -79,17 +80,17 @@ class Markdown_Response {
 	 * Read the filtered title with the requested post in WordPress globals.
 	 *
 	 * @param \WP_Post $post Post being rendered.
-	 * @return string Normalized post title.
+	 * @return string Post title as HTML, so written-out tags stay text.
 	 */
 	private static function get_response_title( \WP_Post $post ): string {
 		$context = null;
 		try {
 			$context = new Post_Context( $post );
-			$title   = html_entity_decode( get_the_title( $post ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+			$title   = get_the_title( $post );
 			return trim( preg_replace( '/\s+/u', ' ', $title ) ?? $title );
 		} catch ( \Throwable $error ) {
 			Markdown_Conversion_Logger::log( new \WP_Error( 'content_for_agents_title_exception', 'Title filtering failed.', $error ), $post->ID );
-			return html_entity_decode( wp_strip_all_tags( $post->post_title ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+			return wp_strip_all_tags( $post->post_title );
 		} finally {
 			$context?->restore();
 		}
@@ -99,7 +100,7 @@ class Markdown_Response {
 	 * Build the response, including frontmatter and filtered body.
 	 *
 	 * @param \WP_Post                $post      Post being rendered.
-	 * @param string                  $title     Normalized WordPress post title.
+	 * @param string                  $title     Post title as HTML.
 	 * @param Markdown_Converter|null $converter Converter used for this response.
 	 * @return string|\WP_Error Complete document or a post-level conversion failure.
 	 */
@@ -114,7 +115,8 @@ class Markdown_Response {
 		try {
 			$context = new Post_Context( $post );
 			try {
-				$yaml = Post_Context::preserve( static fn() => ( new Frontmatter() )->build( $post, $markdown_body ) );
+				$visible = $converter->visible_text() ?? $markdown_body;
+				$yaml    = Post_Context::preserve( static fn() => ( new Frontmatter() )->build( $post, $visible ) );
 			} catch ( \Throwable $error ) {
 				Markdown_Conversion_Logger::log( new \WP_Error( 'content_for_agents_frontmatter_exception', 'Frontmatter generation failed.', $error ), $post->ID );
 			}
@@ -129,7 +131,8 @@ class Markdown_Response {
 				$error = is_wp_error( $filtered ) ? $filtered : new \WP_Error( 'content_for_agents_invalid_after_markdown_value', 'Body filter returned a non-string value.' );
 				Markdown_Conversion_Logger::log( $error, $post->ID );
 			}
-			$prefix = self::get_markdown_prefix( $title, $post, $markdown_body );
+			$markdown_title = '' !== $title ? trim( ( new HTML_To_Markdown_Converter() )->convert( $title ) ) : '';
+			$prefix         = '' !== $markdown_title ? "# $markdown_title\n\n" : '';
 		} catch ( \Throwable $error ) {
 			$failure = new \WP_Error( 'content_for_agents_response_exception', 'Markdown response setup failed.', $error );
 			Markdown_Conversion_Logger::log( $failure, $post->ID );
@@ -138,41 +141,6 @@ class Markdown_Response {
 			$context?->restore();
 		}
 		return $yaml . $prefix . $markdown_body;
-	}
-
-	/**
-	 * Build the Markdown prefix shown before post content.
-	 *
-	 * @param string   $title         Normalized WordPress post title.
-	 * @param \WP_Post $post          Post being rendered.
-	 * @param string   $markdown_body Rendered post content.
-	 * @return string Markdown prefix, including any spacing before the body.
-	 */
-	private static function get_markdown_prefix( string $title, \WP_Post $post, string $markdown_body ): string {
-		$markdown_title = '' !== $title ? trim( ( new HTML_To_Markdown_Converter() )->convert( $title ) ) : '';
-		$prefix         = '' !== $markdown_title ? "# $markdown_title\n\n" : '';
-
-		/**
-		 * Filters the Markdown placed after frontmatter and before post content.
-		 *
-		 * Return an empty string to omit the default title heading. Include any
-		 * desired spacing before the post content in the returned string.
-		 *
-		 * @param string   $prefix        Default title heading.
-		 * @param \WP_Post $post          Post being rendered.
-		 * @param string   $markdown_body Converted post content.
-		 */
-		try {
-			$filtered = Post_Context::preserve( static fn() => apply_filters( 'content_for_agents_markdown_prefix', $prefix, $post, $markdown_body ) );
-		} catch ( \Throwable $error ) {
-			$filtered = new \WP_Error( 'content_for_agents_prefix_exception', 'Prefix filter failed.', $error );
-		}
-		if ( is_string( $filtered ) ) {
-			return $filtered;
-		}
-		$error = is_wp_error( $filtered ) ? $filtered : new \WP_Error( 'content_for_agents_invalid_prefix_value', 'Prefix filter returned a non-string value.' );
-		Markdown_Conversion_Logger::log( $error, $post->ID );
-		return $prefix;
 	}
 
 	/**
