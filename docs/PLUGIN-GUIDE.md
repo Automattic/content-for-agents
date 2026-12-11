@@ -31,16 +31,9 @@ post's Markdown URL looks like `?p=123&markdown=true`. A static front page uses
 Markdown version. Tools can also request the normal post URL with
 `Accept: text/markdown` on a GET or HEAD request. The header value must contain
 lowercase `text/markdown`; mixed-case spelling does not match. The plugin also
-matches that text when it appears in a parameter, even with `q=0`, so use an
-explicit Markdown URL when standard content negotiation matters to your client.
-
-This matching is deliberate. VIP's edge cache stores a single Markdown version
-of each URL for all Accept values that contain `text/markdown`, and it does not
-read q-values. If the plugin returned HTML to a request such as
-`Accept: text/html, text/markdown;q=0.5`, that HTML could be cached as the
-Markdown version and served to later Markdown requests for the URL. Agents that
-send `text/markdown` generally list it as their preferred type, so ignoring
-q-values does not change what they receive.
+matches that text when it appears in a parameter, even with `q=0`. This stops
+cached HTML from being served to Markdown requests, so use an explicit Markdown
+URL when standard content negotiation matters to your client.
 
 ## What you receive
 
