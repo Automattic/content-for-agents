@@ -5,6 +5,23 @@ accepts a known cost. Revisit one only with new evidence. To add or change a
 record, follow the
 [pull-request skill](../.agents/skills/pull-request/SKILL.md).
 
+## 2026-10-15: Accept matching ignores q-values (monitored)
+
+VIP's edge cache keeps one Markdown variant of each URL. Every Accept value that
+contains `text/markdown` gets that variant, whatever its q-value. If the plugin
+returned HTML to `Accept: text/html, text/markdown;q=0.5`, the cache could serve
+that HTML to later Markdown requests.
+
+The Accept route serves Markdown whenever the header contains `text/markdown`,
+whatever its q-value. See `Markdown_Endpoint::request_wants_markdown_accept()`.
+
+The alternative was q-value negotiation with `no-store` on the HTML response.
+That keeps HTML out of the Markdown variant, but later Markdown requests for the
+URL can bypass the cache. The cost: a client that ranks Markdown low, or sends
+`q=0`, gets Markdown. It must leave `text/markdown` out of Accept to get HTML.
+Revisit if the edge cache can vary on q-values, or if a host shim can honor them
+without caching HTML as Markdown.
+
 ## 2026-12-09: Markdown follows the page
 
 Paywall, membership, SEO, and redirect plugins decide what a post's page

@@ -100,7 +100,8 @@ use the original main query rather than the mutable global post, and do not
 look up unresolved post IDs. The plugin selects Markdown when the Accept value
 contains the lowercase `text/markdown` string, including in `q=0` or quoted
 parameters. Keep this behavior consistent with shared cache variants on the
-supported hosting platform.
+supported hosting platform. See "Accept matching ignores q-values" in
+`docs/DECISIONS.md` before adding q-value negotiation.
 
 ## Choose the right test layer
 
