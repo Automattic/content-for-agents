@@ -16,6 +16,12 @@ final class Markdown_Conversion_Context {
 	/** @var array<int, array<string, mixed>> */
 	public array $media_stack = array();
 
+	/** @var array<array-key, int> IDs, as keys, of elements that describe the open PRE, such as a code language label. */
+	public array $pre_description_ids = array();
+
+	/** Whether the open PRE has collected text other than whitespace. */
+	public bool $pre_has_code = false;
+
 	/** @var Markdown_Node[] From the root to the innermost container. */
 	private array $open;
 

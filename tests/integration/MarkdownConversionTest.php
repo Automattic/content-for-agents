@@ -1057,6 +1057,42 @@ HTML;
 	}
 
 	/**
+	 * A code block's description, such as a language label, stays out of the code.
+	 */
+	public function test_code_block_description_does_not_appear_in_code(): void {
+		$html = '<pre class="wp-block-code" aria-describedby="shcb-language-1"><span><code class="hljs language-php">echo 1;</code></span><small class="shcb-language" id="shcb-language-1"><span class="shcb-language__label">Code language:</span> <span class="shcb-language__name">PHP</span></small></pre>'
+			. '<pre aria-describedby="caption">echo 2;</pre><p id="caption">Prints two.</p>';
+
+		$this->assertSame(
+			"```php\necho 1;\n```\n\n```\necho 2;\n```\n\nPrints two.",
+			( new HTML_To_Markdown_Converter() )->convert( $html )
+		);
+	}
+
+	/**
+	 * A description that points at the code itself keeps the code.
+	 */
+	public function test_code_block_description_of_the_code_keeps_it(): void {
+		// An earlier code block and whitespace before the code do not count as code.
+		$this->assertSame(
+			"```\necho 0;\n```\n\n```\n \necho 1;\n```",
+			( new HTML_To_Markdown_Converter() )->convert( '<pre>echo 0;</pre><pre aria-describedby="c"> <br><code id="c">echo 1;</code></pre>' )
+		);
+	}
+
+	/**
+	 * A code block's description stays out of the code inside a table cell.
+	 */
+	public function test_code_block_description_in_table_cell_does_not_appear_in_code(): void {
+		$html = '<table><tr><td><pre aria-describedby="shcb-language-1"><code class="language-php">echo 1;</code><small id="shcb-language-1">Code language: PHP (php)</small></pre></td></tr></table>';
+
+		$this->assertSame(
+			"| ```php<br>echo 1;<br>``` |\n| --- |",
+			( new HTML_To_Markdown_Converter() )->convert( $html )
+		);
+	}
+
+	/**
 	 * Skipped headings cannot change how later buttons are classified.
 	 */
 	public function test_hidden_heading_does_not_leave_heading_context_open(): void {

@@ -187,6 +187,7 @@ final class HTML_To_Markdown_Converter {
 					|| $decorative_video
 					// Buttons are controls unless they carry a heading's text.
 					|| ( 'BUTTON' === $token_name && 0 === $heading_depth )
+					|| $this->is_code_description( $processor, $cell ?? $document )
 				)
 			) {
 				if ( $processor instanceof WP_HTML_Processor ) {
@@ -340,7 +341,8 @@ final class HTML_To_Markdown_Converter {
 			}
 			$text = $processor->get_modifiable_text();
 			if ( null !== $context->pre_code ) {
-				$context->pre_code .= $text;
+				$context->pre_code    .= $text;
+				$context->pre_has_code = $context->pre_has_code || '' !== trim( $text );
 				return;
 			}
 			$this->inline_buffer( $context )->append_text( $text );
@@ -388,8 +390,13 @@ final class HTML_To_Markdown_Converter {
 			if ( $is_closer ) {
 				$this->flush_code( $context );
 			} else {
-				$context->pre_code     = '';
-				$context->pre_language = $this->code_language( $processor );
+				// Split on HTML whitespace. Real code blocks name one or two IDs; the cap bounds crafted lists.
+				$ids = preg_split( '/[ \t\n\f\r]+/', $this->string_attribute( $processor, 'aria-describedby' ), -1, PREG_SPLIT_NO_EMPTY );
+
+				$context->pre_code            = '';
+				$context->pre_has_code        = false;
+				$context->pre_language        = $this->code_language( $processor );
+				$context->pre_description_ids = array_flip( array_slice( $ids, 0, 16 ) );
 			}
 			return;
 		}
@@ -544,6 +551,20 @@ final class HTML_To_Markdown_Converter {
 		if ( $context->inline_buffer ) {
 			$context->add( 'run', $context->inline_buffer->drain() );
 		}
+	}
+
+	/**
+	 * Whether an element inside the open PRE describes it, such as a language label after the code.
+	 *
+	 * Only content after some code is skipped, so a description that points at the code itself keeps it.
+	 *
+	 * @param WP_HTML_Tag_Processor       $processor Processor at an opening tag.
+	 * @param Markdown_Conversion_Context $context   Conversion context for the current document or table cell.
+	 */
+	private function is_code_description( WP_HTML_Tag_Processor $processor, Markdown_Conversion_Context $context ): bool {
+		return null !== $context->pre_code
+			&& $context->pre_has_code
+			&& isset( $context->pre_description_ids[ $this->string_attribute( $processor, 'id' ) ] );
 	}
 
 	/** Read an explicit syntax language from a code element's class list. */
